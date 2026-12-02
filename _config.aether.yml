@@ -1,0 +1,116 @@
+# Aether theme configuration. This file intentionally keeps theme overrides separate from theme source.
+scheme: Aether
+darkmode: true
+
+menu:
+  首页: / || fa fa-home
+  写作: /archives/ || fa fa-pencil-alt
+  关于: /about/ || fa fa-user
+  留言板: /boards/ || fa fa-comments
+
+sidebar:
+  position: left
+  display: post
+site_state: true
+avatar:
+  url:
+  rounded: false
+  rotated: false
+
+post_meta:
+  item_text: true
+  created_at: true
+  updated_at:
+    enable: true
+    another_day: true
+  categories: true
+
+post_navigation: left
+
+follow_me:
+  RSS: /atom.xml || fa fa-rss
+
+pangu: true
+minify: false
+motion:
+  enable: false
+reading_progress:
+  enable: false
+
+comments:
+  style: tabs
+  active: utterances
+  storage: true
+  lazyload: true
+  nav:
+    utterances:
+      text: 使用 GitHub 评论
+      order: -1
+
+utterances:
+  enable: true
+  repo: ZMRWEGO/aether-blog
+  issue_term: pathname
+  theme: preferred-color-scheme
+
+cloudflare_analytics:
+busuanzi_count:
+  enable: false
+  total_visitors: false
+  total_views: false
+  post_views: false
+
+aether:
+  brand:
+    text: Aether
+    dot: false
+  hero:
+    enable: true
+    name: Aether
+    intro: 这个博客由 Kimi 协助搭建，使用 Aether 主题。
+    eyebrow: 个人知识档案
+    caption: 记录 AI 时代的工作方式与长期思考。
+    motion: true
+  latest:
+    enable: true
+    title: 最近更新
+    limit: 3
+  paths:
+    enable: false
+    title: 从这里开始
+    items: []
+  series:
+    enable: true
+    title: 长期系列
+    featured: ''
+    featured_description: ''
+  notes_visuals:
+    enable: true
+    title: 短札与影像
+  notes:
+    enable: true
+    limit: 3
+    more_url: ''
+  visuals:
+    enable: true
+    limit: 4
+    posts: []
+    more_url: ''
+  newsletter:
+    enable: true
+    text: 订阅更新
+    channels:
+      - label: RSS
+        url: /atom.xml
+    title: 订阅
+    description: 通过 RSS 获取最新文章。
+    rss_url: /atom.xml
+    rss_label: RSS
+    recent_title: 最近更新
+  footer:
+    tagline: 记录，是为了让思考慢慢成形。
+  cmdk:
+    enable: true
+    recent_count: 4
+    result_limit: 30
+    fallback_url: /archives/

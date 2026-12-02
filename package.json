@@ -1,0 +1,30 @@
+{
+  "name": "aether-blog",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Aether personal blog powered by Hexo and Cloudflare Pages.",
+  "scripts": {
+    "build": "hexo clean && hexo generate",
+    "dev": "hexo server",
+    "clean": "hexo clean",
+    "serve": "hexo server"
+  },
+  "hexo": {
+    "version": "8.1.2"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "dependencies": {
+    "hexo": "8.1.2",
+    "hexo-generator-archive": "2.0.0",
+    "hexo-generator-feed": "4.0.0",
+    "hexo-generator-index": "4.0.0",
+    "hexo-generator-sitemap": "3.0.1",
+    "hexo-generator-tag": "2.0.0",
+    "hexo-renderer-marked": "7.0.1",
+    "hexo-renderer-stylus": "3.0.1",
+    "hexo-server": "3.0.0",
+    "hexo-theme-aether": "0.1.2"
+  }
+}
