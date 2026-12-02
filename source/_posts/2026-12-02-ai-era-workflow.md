@@ -11,7 +11,7 @@ description: 记录这个博客开始的日子，以及我在 AI 时代对工作
 comments: true
 ---
 
-![山谷日出](https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?q=80&w=1600&auto=format&fit=crop)
+![山谷日出](https://img.aether.spring-smart.com/valley-sunrise.jpg)
 
 **2026 年 12 月 2 日，这个博客开始了。**
 
