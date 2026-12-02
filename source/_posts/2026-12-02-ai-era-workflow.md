@@ -11,7 +11,7 @@ description: 记录这个博客开始的日子，以及我在 AI 时代对工作
 comments: true
 ---
 
-![山谷日出](/images/ai-era-landscape.jpg)
+![山湖暮色](https://images.unsplash.com/photo-1501785888041-af3ef285b470?q=80&w=1600&auto=format&fit=crop)
 
 **2026 年 12 月 2 日，这个博客开始了。**
 
