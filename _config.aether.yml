@@ -53,7 +53,7 @@ utterances:
   issue_term: pathname
   theme: preferred-color-scheme
 
-cloudflare_analytics:
+cloudflare_analytics: 1049da68b1c8410197bf3cac22adfca2
 busuanzi_count:
   enable: false
   total_visitors: false
