@@ -8,6 +8,7 @@ tags:
   - AI
   - 工作方式
 description: 记录这个博客开始的日子，以及我在 AI 时代对工作的几点思考。
+series: AI 时代的工作方式
 comments: true
 ---
 
