@@ -55,7 +55,7 @@ utterances:
 
 waline:
   enable: true
-  serverURL: https://waline.spring-smart.com/api
+  serverURL: https://waline.spring-smart.com
   libUrl: https://cdn.spring-smart.com/waline/waline.js
   cssUrl: https://cdn.spring-smart.com/waline/waline.css
   lang: zh-CN
