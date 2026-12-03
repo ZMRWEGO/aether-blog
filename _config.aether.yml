@@ -5,6 +5,7 @@ darkmode: true
 menu:
   首页: / || fa fa-home
   写作: /archives/ || fa fa-pencil-alt
+  系列: /series/ || fa fa-layer-group
   关于: /about/ || fa fa-user
   留言板: /boards/ || fa fa-comments
 
