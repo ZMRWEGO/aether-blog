@@ -36,6 +36,19 @@
   cursor: zoom-in;
 }
 
+/* --- PhotoSwipe overrides: keep images bright and above everything --- */
+.pswp {
+  z-index: 2147483647 !important;
+}
+
+.pswp img,
+.pswp__img,
+.pswp__content {
+  opacity: 1 !important;
+  filter: none !important;
+  -webkit-filter: none !important;
+}
+
 .pswp__img {
   cursor: zoom-out;
 }
