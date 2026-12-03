@@ -52,7 +52,6 @@ utterances:
   enable: false
   repo: ZMRWEGO/aether-blog
   issue_term: pathname
-  theme: preferred-color-color-scheme
   theme: preferred-color-scheme
 
 waline:
