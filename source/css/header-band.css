@@ -1,0 +1,55 @@
+/* Aether header — minimal centered band style (仿 blog.naaln.com 导航) */
+@media (min-width: 992px) {
+  .header {
+    background: var(--aether-paper);
+    border-radius: 0;
+    border-bottom: 1px solid var(--aether-rule);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    left: 0;
+    max-width: none;
+    right: 0;
+    top: 0;
+    transform: none;
+    width: 100%;
+  }
+
+  .aether-header-row {
+    gap: 0;
+    justify-content: center;
+    max-width: none;
+    padding: 18px 24px;
+  }
+
+  /* 桌面隐藏品牌、搜索按钮、暗色切换，只留居中导航 */
+  .site-brand-container,
+  .aether-search-btn,
+  .aether-dark-toggle {
+    display: none;
+  }
+
+  .site-nav {
+    flex: 0 0 auto;
+  }
+
+  .menu {
+    gap: 54px;
+  }
+
+  .menu-item a {
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: .14em;
+    padding: 4px 0;
+  }
+
+  /* 去掉下划线动画，demo 为纯文字链接 */
+  .menu-item a::after {
+    display: none;
+  }
+
+  .menu-item a:hover,
+  .menu-item a.menu-item-active {
+    color: var(--aether-accent);
+  }
+}
