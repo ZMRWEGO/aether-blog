@@ -6,8 +6,8 @@ menu:
   首页: / || fa fa-home
   写作: /archives/ || fa fa-pencil-alt
   系列: /series/ || fa fa-layer-group
+  影像: /visuals/ || fa fa-camera
   关于: /about/ || fa fa-user
-  留言板: /boards/ || fa fa-comments
 
 sidebar:
   position: left
@@ -52,6 +52,7 @@ utterances:
   enable: false
   repo: ZMRWEGO/aether-blog
   issue_term: pathname
+  theme: preferred-color-color-scheme
   theme: preferred-color-scheme
 
 waline:
