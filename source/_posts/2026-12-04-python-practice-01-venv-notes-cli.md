@@ -513,3 +513,5 @@ Windows 先尝试 `py -3.12`。激活环境后用 `python --version` 和 `sys.ex
 - 遇到错误输入时，程序给出提示而不是直接崩溃。
 
 下一篇会把业务函数保留下来，将命令行入口替换为 FastAPI 接口，并增加 Pydantic 数据校验和自动化接口测试。
+
+[继续阅读第 2 章：FastAPI 笔记接口](/2026/12/11/2026-12-11-python-practice-02-fastapi-notes-api/)
