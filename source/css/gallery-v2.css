@@ -34,7 +34,13 @@
   margin-bottom: 40px;
 }
 
+/* --- Body images: standalone photos inside essay text --- */
 .post-body img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 36px auto;
+  border-radius: 12px;
   cursor: zoom-in;
 }
 
