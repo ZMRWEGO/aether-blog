@@ -4,7 +4,7 @@
 hexo.extend.injector.register('head_end', () => {
   return [
     '<link rel="stylesheet" href="https://cdn.spring-smart.com/photoswipe/photoswipe.css">',
-    '<link rel="stylesheet" href="/css/gallery-lightbox.css">'
+    '<link rel="stylesheet" href="/css/gallery-v2.css">'
   ].join('');
 }, 'default');
 
