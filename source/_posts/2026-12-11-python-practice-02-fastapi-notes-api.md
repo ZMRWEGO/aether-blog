@@ -490,4 +490,6 @@ fastapi dev main.py --port 8001
 
 下一章日期为 **2026 年 12 月 18 日**：引入 SQLite 和 SQLModel，把 JSON 文件替换为真正的数据库，并进一步拆分项目结构。
 
+[继续阅读第 3 章：SQLite 与 SQLModel](/2026/12/18/2026-12-18-python-practice-03-sqlite-sqlmodel/)
+
 *本章封面由 AI 辅助生成。*
