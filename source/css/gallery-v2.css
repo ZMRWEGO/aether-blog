@@ -1,0 +1,56 @@
+/* Full-frame photo gallery (no cropping) + lightbox affordances. */
+
+.post-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 0;
+}
+
+.post-gallery .post-gallery-image {
+  flex: none;
+  width: 100%;
+  margin: 0 !important;
+  clip-path: none;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.post-gallery .post-gallery-image img {
+  display: block;
+  width: 100%;
+  height: auto;
+  opacity: 1;
+  cursor: zoom-in;
+  transition: transform .35s ease;
+}
+
+.post-gallery .post-gallery-image img:hover {
+  transform: scale(1.015);
+}
+
+.posts-expand .post-gallery {
+  margin-bottom: 40px;
+}
+
+.post-body img {
+  cursor: zoom-in;
+}
+
+/* --- PhotoSwipe overrides: keep images bright and above everything --- */
+.pswp {
+  z-index: 2147483647 !important;
+}
+
+.pswp img,
+.pswp__img,
+.pswp__content {
+  opacity: 1 !important;
+  filter: none !important;
+  -webkit-filter: none !important;
+}
+
+.pswp__img {
+  cursor: zoom-out;
+}
