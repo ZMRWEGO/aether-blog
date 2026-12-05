@@ -25,5 +25,3 @@ comments: true
 ![清晨窗边的光](https://cdn.spring-smart.com/visuals/morning-desk.jpg)
 
 以后这里会陆续存放旅途中的风景、城市的角落，和日常里值得停下来的光。
-
-*照片由 AI 生成，作为板块的占位样片；后续会替换为真实拍摄。*
