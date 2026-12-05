@@ -42,6 +42,9 @@
   margin: 36px auto;
   border-radius: 12px;
   cursor: zoom-in;
+  /* Theme dims ALL images to 0.75 opacity inside
+     @media (prefers-color-scheme: dark); undo it for content images. */
+  opacity: 1;
 }
 
 /* --- PhotoSwipe overrides: keep images bright and above everything --- */
