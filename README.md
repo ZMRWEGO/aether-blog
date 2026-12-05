@@ -69,4 +69,44 @@ npx hexo new post "文章标题"
 
 ## 部署
 
-静态站点托管在 Cloudflare Pages，推送到 `main` 分支后自动构建部署。
+静态站点托管在 Cloudflare Pages，通过 Git 集成与 GitHub 仓库绑定，推送到 `main` 分支后自动构建部署：
+
+```mermaid
+flowchart LR
+    subgraph local["本地开发"]
+        src["仓库代码<br/>source/ · _config.yml · scripts/"]
+        nm["node_modules/<br/>Hexo 框架与主题（不进 git）"]
+        dev["npm run dev<br/>本地预览 localhost:4000"]
+        src -.->|npm install| nm
+        src --> dev
+    end
+
+    subgraph gh["GitHub"]
+        main["main 分支"]
+    end
+
+    subgraph build["Cloudflare Pages 构建容器（每次部署临时创建）"]
+        install["npm install<br/>安装 Hexo 依赖"]
+        hexo["npm run build<br/>hexo clean && hexo generate"]
+        pub["public/<br/>纯静态产物"]
+        install --> hexo --> pub
+    end
+
+    subgraph edge["Cloudflare CDN"]
+        site["aether.spring-smart.com<br/>HTML / CSS / JS / 图片"]
+    end
+
+    visitor(["访问者"])
+
+    src -->|git push| main
+    main -->|webhook 触发构建| install
+    pub -->|仅上传静态产物| site
+    visitor -->|HTTPS| site
+```
+
+要点：
+
+- **Hexo 是静态站点生成器**，框架代码只存在于本地和构建容器中，线上 CDN 只有 `public/` 里的纯静态文件，没有 Node.js 进程在运行。
+- `node_modules/` 与 `public/` 均为可再生产物，已在 `.gitignore` 中忽略，不进入仓库。
+- 构建配置（构建命令、输出目录、Node 版本）保存在 Cloudflare Pages 项目设置中，Node 版本也会读取仓库根目录的 `.nvmrc`。
+- 每次部署的构建日志可在 Cloudflare 后台 **Pages → 项目 → Deployments** 查看。
