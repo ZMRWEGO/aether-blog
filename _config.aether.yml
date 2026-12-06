@@ -34,6 +34,15 @@ follow_me:
 
 pangu: true
 minify: false
+favicon:
+  svg: /images/aether-logo.svg
+  ico: /images/favicon.ico
+  small: /images/aether-icon-16.png
+  medium: /images/aether-icon-32.png
+  apple_touch_icon: /images/apple-touch-icon.png
+  icon_192: /images/aether-icon-192.png
+  icon_512: /images/aether-icon-512.png
+  maskable: /images/aether-icon-maskable.png
 motion:
   enable: false
 reading_progress:
