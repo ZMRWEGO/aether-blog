@@ -96,9 +96,20 @@ aether:
     title: 最近更新
     limit: 3
   paths:
-    enable: false
+    enable: true
     title: 从这里开始
-    items: []
+    items:
+      - intent: 想了解我在关注什么
+        description: 这个博客的出发点
+        series: AI 时代的工作方式
+      - intent: 想动手学 Python 与 AI 工程
+        description: 「Python 3.12 实战入门」长期系列
+        series: Python 3.12 实战入门
+        limit: 8
+      - intent: 随便看看旅行与影像
+        description: 海、远方与日常
+        posts:
+          - slug: semporna-jelly-sea
   series:
     enable: true
     title: 长期系列
