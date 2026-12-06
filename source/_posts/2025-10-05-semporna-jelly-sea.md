@@ -1,7 +1,7 @@
 ---
 title: 仙本那：果冻海很美，心却没有静下来
-date: 2025-10-05 20:00:00
-updated: 2025-10-05 20:00:00
+date: 2026-12-05 20:00:00
+updated: 2026-12-05 20:00:00
 type: visual
 cover: https://img.aether.spring-smart.com/semporna/IMG_3219.jpg
 categories:
