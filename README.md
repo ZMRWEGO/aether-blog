@@ -36,6 +36,43 @@ npx hexo new post "文章标题"
 
 文章位于 `source/_posts/`，文件名格式为 `日期-标题.md`。配置了 `future: true`，因此带有未来日期的文章也会正常构建，可用于系列文章的定时发布计划。
 
+## 图片使用
+
+文章配图统一托管在 **Cloudflare R2**，不进 git 仓库（避免仓库和 Pages 构建被大图拖慢）。
+
+- 存储桶：`aether-blog-images`
+- 公开访问域名：`https://img.aether.spring-smart.com`
+- 目录约定：`semporna/`（旅行照片）、`covers/`（封面图）、`visuals/`（影像图）等，按文章建前缀
+- 上传要求：保留**原图质量**（不压缩），`Content-Type` 设为对应图片类型，`Cache-Control` 用 `public, max-age=31536000, immutable`
+- 文章里直接引用完整 URL，例如：
+
+  ```markdown
+  ![木栈道一直伸向海里](https://img.aether.spring-smart.com/semporna/IMG_3219.jpg)
+  ```
+
+- 封面图在 front-matter 里加 `cover` 字段
+
+## 写作约定（front-matter 的 type 字段）
+
+主题靠 front-matter 的 `type` 字段归类文章，**中文分类名不参与这个判定**：
+
+| type | 效果 |
+|---|---|
+| 不写 | 普通文章，进入常规文章流 |
+| `type: visual` | 影像帖：进入首页"短札与影像"板块，并收录进 `/visuals/` 影像索引页 |
+| `type: note` | 短札：进入首页"短札"列表 |
+
+示例：
+
+```markdown
+---
+title: 仙本那：果冻海很美，心却没有静下来
+date: 2025-10-05 20:00:00
+type: visual
+cover: https://img.aether.spring-smart.com/semporna/IMG_3219.jpg
+---
+```
+
 ## 目录结构
 
 ```
