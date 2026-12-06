@@ -5,3 +5,8 @@
 hexo.extend.injector.register('head_end', () => {
   return '<link rel="stylesheet" href="/css/header-band.css">';
 }, 'default');
+
+// 关于页定制样式
+hexo.extend.injector.register('head_end', () => {
+  return '<link rel="stylesheet" href="/css/about.css">';
+}, 'default');

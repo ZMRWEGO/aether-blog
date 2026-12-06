@@ -1,0 +1,4 @@
+/* 关于页：隐藏「代表内容」板块（主题模板中该区块无配置开关，只能用样式隐藏） */
+.aether-about__selected {
+  display: none;
+}
