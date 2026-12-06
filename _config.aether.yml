@@ -29,7 +29,8 @@ post_meta:
 post_navigation: left
 
 follow_me:
-  RSS: /atom.xml || fa fa-rss
+  # RSS 暂时关闭，恢复订阅时取消下一行注释即可
+  # RSS: /atom.xml || fa fa-rss
 
 pangu: true
 minify: false
@@ -107,7 +108,7 @@ aether:
     posts: []
     more_url: ''
   newsletter:
-    enable: true
+    enable: false # RSS 暂时关闭，先隐藏订阅卡片
     text: 订阅更新
     channels:
       - label: RSS

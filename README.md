@@ -62,7 +62,7 @@ npx hexo new post "文章标题"
 
 - **评论**：[Waline](https://waline.js.org/)（自建服务 `waline.spring-smart.com`，前端资源走自有 CDN）
 - **统计**：Cloudflare Web Analytics + Google Tag Manager
-- **订阅**：RSS（Atom，路径 `/atom.xml`）
+- **订阅**：RSS 暂时关闭（已卸载 `hexo-generator-feed`；恢复时 `npm i hexo-generator-feed` 并还原配置即可）
 - **SEO**：sitemap.xml、Search Console 验证
 - **图片浏览**：PhotoSwipe 灯箱
 - **其他**：深色模式、pangu 中英文混排空格、命令面板（cmdk）
