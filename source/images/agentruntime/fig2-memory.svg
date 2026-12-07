@@ -1,0 +1,52 @@
+<svg width="960" height="440" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" baseProfile="full" viewBox="0 0 960 440">
+<rect width="960" height="440" x="0" y="0" fill="#FFFFFF"></rect>
+<text dominant-baseline="central" text-anchor="start" style="font-size:12px;font-family:PingFang SC, Helvetica Neue, Arial, sans-serif;" xml:space="preserve" y="6" transform="translate(187.38 410)" fill="#6B7280">部署密度：CubeSandbox 官方称单节点 2000+ 沙箱；Firecracker 官方规格为单机每秒可创建 150 个 microVM</text>
+<path d="M80 350.5L920 350.5" fill="none" pointer-events="visible" stroke="#E5E7EB" stroke-dasharray="4,2" class="zr1-cls-6"></path>
+<path d="M80 263.5L920 263.5" fill="none" pointer-events="visible" stroke="#E5E7EB" stroke-dasharray="4,2" class="zr1-cls-6"></path>
+<path d="M80 176.5L920 176.5" fill="none" pointer-events="visible" stroke="#E5E7EB" stroke-dasharray="4,2" class="zr1-cls-6"></path>
+<path d="M80 90.5L920 90.5" fill="none" pointer-events="visible" stroke="#E5E7EB" stroke-dasharray="4,2" class="zr1-cls-6"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:12px;font-family:PingFang SC, Helvetica Neue, Arial, sans-serif;" y="-6" transform="translate(80 75)" fill="#6B7280">MB</text>
+<path d="M80 350.5L920 350.5" fill="none" pointer-events="visible" stroke="#54555a" stroke-linecap="round" class="zr1-cls-6"></path>
+<text dominant-baseline="central" text-anchor="end" style="font-size:12px;font-family:PingFang SC, Helvetica Neue, Arial, sans-serif;" transform="translate(72 350)" fill="#6B7280">1</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:12px;font-family:PingFang SC, Helvetica Neue, Arial, sans-serif;" transform="translate(72 263.3333)" fill="#6B7280">10</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:12px;font-family:PingFang SC, Helvetica Neue, Arial, sans-serif;" transform="translate(72 176.6667)" fill="#6B7280">100</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:12px;font-family:PingFang SC, Helvetica Neue, Arial, sans-serif;" transform="translate(72 90)" fill="#6B7280">1,000</text>
+<path d="M-38.2 0l76.4 0l0 32l-76.4 0Z" transform="translate(220 358)" fill="none" pointer-events="visible" class="zr1-cls-6"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:12px;font-family:PingFang SC, Helvetica Neue, Arial, sans-serif;" y="8" transform="translate(220 358)" fill="#1F2937">CubeSandbox</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:12px;font-family:PingFang SC, Helvetica Neue, Arial, sans-serif;" y="24" transform="translate(220 358)" fill="#1F2937">(官方基准)</text>
+<path d="M-31.6 0l63.2 0l0 32l-63.2 0Z" transform="translate(500 358)" fill="none" pointer-events="visible" class="zr1-cls-6"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:12px;font-family:PingFang SC, Helvetica Neue, Arial, sans-serif;" y="8" transform="translate(500 358)" fill="#1F2937">Firecracker</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:12px;font-family:PingFang SC, Helvetica Neue, Arial, sans-serif;" xml:space="preserve" y="24" transform="translate(500 358)" fill="#1F2937">(VMM 规格)</text>
+<path d="M-53.7 0l107.4 0l0 32l-107.4 0Z" transform="translate(780 358)" fill="none" pointer-events="visible" class="zr1-cls-6"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:12px;font-family:PingFang SC, Helvetica Neue, Arial, sans-serif;" y="8" transform="translate(780 358)" fill="#1F2937">传统虚拟机</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:12px;font-family:PingFang SC, Helvetica Neue, Arial, sans-serif;" xml:space="preserve" y="24" transform="translate(780 358)" fill="#1F2937">(完整 OS, 量级示意)</text>
+<path d="M194 289.4L246 289.4A4 4 0 0 1 250 293.4L250 350L190 350L190 293.4A4 4 0 0 1 194 289.4Z" fill="#10B981" ecmeta_series_index="0" ecmeta_data_index="0" ecmeta_ssr_type="chart" class="zr1-cls-7"></path>
+<path d="M474 289.4L526 289.4A4 4 0 0 1 530 293.4L530 350L470 350L470 293.4A4 4 0 0 1 474 289.4Z" fill="#F59E0B" ecmeta_series_index="0" ecmeta_data_index="1" ecmeta_ssr_type="chart" class="zr1-cls-8"></path>
+<path d="M754 141.3L806 141.3A4 4 0 0 1 810 145.3L810 350L750 350L750 145.3A4 4 0 0 1 754 141.3Z" fill="#6B7280" ecmeta_series_index="0" ecmeta_data_index="2" ecmeta_ssr_type="chart" class="zr1-cls-9"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:PingFang SC, Helvetica Neue, Arial, sans-serif;" xml:space="preserve" y="-6.5" transform="translate(220 284.4226)" fill="#1F2937">&lt; 5 MB</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:PingFang SC, Helvetica Neue, Arial, sans-serif;" xml:space="preserve" y="-6.5" transform="translate(500 284.4226)" fill="#1F2937">&lt; 5 MB</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:13px;font-family:PingFang SC, Helvetica Neue, Arial, sans-serif;" xml:space="preserve" y="-6.5" transform="translate(780 136.2859)" fill="#1F2937">≥ 数百 MB</text>
+<path d="M-298 -5l596.1 0l0 50l-596.1 0Z" transform="translate(480 15)" fill="rgb(0,0,0)" fill-opacity="0" stroke="#3c3c41" stroke-width="0" class="zr1-cls-6"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:18px;font-family:PingFang SC, Helvetica Neue, Arial, sans-serif;font-weight:bold;" y="9" transform="translate(480 15)" fill="#1F2937">单实例内存开销对比（MB，越低越优）</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:12px;font-family:PingFang SC, Helvetica Neue, Arial, sans-serif;" xml:space="preserve" y="34" transform="translate(480 15)" fill="#6B7280">CubeSandbox &lt;5MB（含运行时，官方基准）；Firecracker &lt;5MiB 仅为 VMM 进程开销规格，不含 Guest 内核</text>
+<style ><![CDATA[
+.zr1-cls-6:hover {
+pointer-events:none;
+}
+.zr1-cls-7:hover {
+cursor:pointer;
+fill:rgba(17,203,141,1);
+}
+.zr1-cls-8:hover {
+cursor:pointer;
+fill:rgba(255,173,12,1);
+}
+.zr1-cls-9:hover {
+cursor:pointer;
+fill:rgba(117,125,140,1);
+}
+
+]]>
+
+</style>
+</svg>
