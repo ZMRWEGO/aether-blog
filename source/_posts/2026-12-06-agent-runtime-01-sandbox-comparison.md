@@ -16,7 +16,7 @@ series: AgentRuntime 部署与实践
 comments: true
 ---
 
-> **TL;DR**：三者不是同一层级的竞品。**Firecracker** 是 AWS 开源的 microVM 虚拟机监视器（VMM 原语），只提供"造虚拟机"的能力；**E2B** 是建立在 Firecracker 之上的商业化沙箱产品（托管 SaaS + Apache-2.0 开源基础设施）；**CubeSandbox** 是腾讯云 2026 年 4 月开源的自托管沙箱平台，基于 CloudHypervisor/rust-vmm 自研 VMM，协议级兼容 E2B SDK，瞄准的正是"私有化部署版 E2B"这个位置。一句话：Firecracker 是引擎，E2B 和 CubeSandbox 是两辆用它（或同类引擎）造出来的整车。
+> **总结**：三者不是同一层级的竞品。**Firecracker** 是 AWS 开源的 microVM 虚拟机监视器（VMM 原语），只提供"造虚拟机"的能力；**E2B** 是建立在 Firecracker 之上的商业化沙箱产品（托管 SaaS + Apache-2.0 开源基础设施）；**CubeSandbox** 是腾讯云 2026 年 4 月开源的自托管沙箱平台，基于 CloudHypervisor/rust-vmm 自研 VMM，协议级兼容 E2B SDK，瞄准的正是"私有化部署版 E2B"这个位置。一句话：Firecracker 是引擎，E2B 和 CubeSandbox 是两辆用它（或同类引擎）造出来的整车。
 
 > 这是「AgentRuntime 部署与实践」系列的第一篇。在动手部署之前，先把地基摸清：AI Agent 要安全地运行代码，沙箱是绕不开的组件。本文梳理 Firecracker、E2B、CubeSandbox 三个主流选项的真实定位、架构差异与选型判断，作为后续部署实践的选型依据。
 
