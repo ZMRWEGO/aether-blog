@@ -77,6 +77,8 @@ Mark Word 是 64 位的，但它**不是固定结构**——同样的 8 字节�
 
 JDK 17 下的状态表（偏向锁已移除，只剩锁标志位 2 bit + 1 bit）：
 
+![Mark Word 的五种状态：无锁存 hashcode 与 GC 年龄，加锁后变成指针](/images/concurrency/fig1-markword-states.svg)
+
 | 锁状态 | 锁标志位（最后2bit） | Mark Word 存什么 |
 |---|---|---|
 | **无锁（Normal）** | `01` | `unused:31 | identity_hashcode:31 | unused:1 | age:4 | biased_lock:0 | lock:01` |
@@ -173,4 +175,4 @@ class BadLayout {          // 理想中 8+4+4+1+1 = 18 → 补齐到 24
 
 下一篇我们回答：**为什么一个 `while (flag)` 死循环永远退不出来？**——两个线程都能"看到" `flag`，为什么一个改了另一个却看不见？这就进入 JMM（Java 内存模型）的世界：可见性、重排序与 happens-before。
 
-> 系列目录：[01 对象布局](#) · 02 可见性与 JMM · 03 synchronized 与锁升级 · 04 volatile 与内存屏障 · 05 AQS · 06 线程池 · 07 并发容器与原子类 · 08 协作工具与异步编程 · 09 虚拟线程
+> 系列目录：**01 对象布局** · [02 可见性与 JMM](/2027/01/30/concurrency-02-jmm-visibility/) · 03 synchronized 与锁升级 · 04 volatile 与内存屏障 · 05 AQS · 06 线程池 · 07 并发容器与原子类 · 08 协作工具与异步编程 · 09 虚拟线程
