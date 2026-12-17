@@ -11,7 +11,7 @@ tags:
 description: 先回答"synchronized 还值得学吗"，再用 JOL 实测拆解锁升级全过程：无锁→轻量级锁→重量级锁的 Mark Word 状态机、ObjectMonitor 的等待队列、偏向锁为什么被移除，最后给 synchronized 与 ReentrantLock 的选型标准。
 ---
 
-> 这是「Java 并发编程笔记」系列的第三篇。业务代码里 `synchronized` 确实写得少了，但它没有过时——JDK 自身重度依赖它，无竞争场景下它反而比 ReentrantLock 更快，而它的底层机制（Mark Word 状态机）是理解一切 Java 锁的地基。这一篇我们从上一篇留下的钩子出发：**Mark Word 那 8 字节加锁时到底发生了什么**。基线 JDK 17（偏向锁已移除，JEP 374/450）。
+> 这是「Java 并发编程笔记」系列的第三篇。业务代码里 `synchronized` 确实写得少了，但它没有过时——JDK 自身重度依赖它，无竞争场景下它反而比 ReentrantLock 更快，而它的底层机制（Mark Word 状态机）是理解一切 Java 锁的地基。这一篇我们从上一篇留下的钩子出发：**Mark Word 那 8 字节加锁时到底发生了什么**。基线 **JDK 25**（偏向锁已移除，JEP 374/450），涉及老版本行为时标注。
 
 ---
 
@@ -43,26 +43,30 @@ synchronized (o) {
 }
 ```
 
-JDK 17 输出（简化，只看 Mark Word 那一行）：
+JDK 25 实测输出（只看 Mark Word 那行，其他略）：
 
 ```text
 === before ===
- 0 8  (object header: Mark)  0x0000000000000001
+ 0 8  (object header: Mark)  0x0000000000000001 (non-biasable; age: 0)
+                             ← 低 2 位 = 01：无锁；biased 位恒 0（偏向锁已移除）；
+                               其余位全 0（无 hashcode、age=0）
 
 === holding ===
- 0 8  (object header: Mark)  0x00007f8a4c0b2e9a
+ 0 8  (object header: Mark)  0x0000000000000000 (thin lock: 0x0000000000000000)
+                             ← 新轻量级锁的 stacked 形态：锁信息转移到当前线程
+                               私有的 lock stack 里，Mark Word 只留"被栈上持有"
+                               的标记位（低 2 位 = 00），不再存指针值
 ```
 
-变化一目了然：
+变化一目了然：同一块 8 字节（JOL 用 16 个十六进制位打印一个机器字），从"状态描述"变成了"锁被持有的标记"——**Mark Word 是一个 8 字节的状态机**，这就是锁的全部秘密所在。
 
-- **无锁时**：Mark Word 是 `0x0000000000000001`——低 8 位是 `00000001`，即状态位 `lock=01`（无锁），其余位全是 0（没有 hashCode，没有 GC 年龄，对象还很年轻）。
-- **持锁时**：变成 `0x00007f8a4c0b2e9a`——低位 `00`（lock=00，轻量级锁），**其余 62 位是一个地址：当前线程栈上 Lock Record 的指针**。
-
-同一块 8 字节，从"状态描述"变成了"一个指针"。这就是锁的全部秘密所在——**Mark Word 是一个 8 字节的状态机**。
+> 版本注记（JDK 17~23 经典形态）：新实现（JDK 24/25）之前，持锁时 Mark Word 存的是**指向当前线程栈上 Lock Record 的指针**，如 `0x00007f8a4c0b2e98`（低 2 位 = 00；栈地址 8 字节对齐，低 3 位恒 0，腾出低位放状态标志）。新旧两种形态的语义一致——"锁的归属权记在持有者的栈上"——差别只是"记在 Mark Word 里"还是"记在线程私有的 lock stack 里"。下文讲解机制时两者通用，以 JDK 25 形态为准、经典形态帮助理解指针语义。
+>
+> 竞争后的膨胀形态两版一致：`fat lock: 0x0000000705146922`——低 2 位 = 10，其余位指向堆外 ObjectMonitor。且实测直接演示膨胀不可逆：两个线程先后锁同一对象，竞争发生一次后，即使全部释放，Mark Word 也停在 `fat lock` 不再回退。
 
 ## 三、状态机全景：五种状态
 
-把上一篇的图正式摆上来。JDK 17 基线下，Mark Word 有四种现行状态和一种历史状态：
+把上一篇的图正式摆上来。JDK 25 基线下，Mark Word 有四种现行状态和一种历史状态：
 
 ![Mark Word 的五种状态：无锁存 hashcode 与 GC 年龄，加锁后变成指针](/images/concurrency/fig1-markword-states.svg)
 
@@ -96,6 +100,49 @@ JDK 17 输出（简化，只看 Mark Word 那一行）：
 
 注意整个过程**没有系统调用、没有内核参与、没有等待队列**——就是两次用户态的原子比较交换。这就是"轻量级"三个字的物理含义，也是无竞争场景 `synchronized` 便宜的原因。
 
+### Mark Word 为什么存一个指针，而不是存"已锁定"标志
+
+如果只存一个 bit 表示"锁住了"，JVM 得回答两个问题——而指针一次性都解决了：
+
+1. **谁持着锁？** 指针指向谁的栈，锁就是谁的。竞争者 CAS 失败后顺着指针一看：指向的不是我的栈 → 已有主，走膨胀。归属权不需要任何额外的表，就编码在"指针指向哪条栈"里；
+2. **原来的 hashcode 和 GC 年龄去哪了？** 复制进 Lock Record 的 Displaced 槽保存，解锁时原样换回，一个 bit 不丢。
+
+物理基础也在这里：栈地址 8 字节对齐，低 3 位恒 0，所以一个字里能同时装下 62 位指针 + 2 位锁标志。反过来看代价：一个机器字只能存一个地址，轻量级锁**结构上就是单持有者的**——第二个线程没法"把 Mark Word 也指向自己的栈"。这就是膨胀的必然性：等待需要所有线程都能访问的公共场所（堆外 ObjectMonitor），线程栈只有持有者自己够得着。**轻量级锁 = 把锁塞进持有者的栈；重量级锁 = 塞不下了，放进公共候车室。**
+
+### Lock Record：栈上的位置、作用与大小
+
+**位置**——先分清两层：《JVM 规范》定义的栈帧四件套（局部变量表/操作数栈/动态链接/返回地址）是协议；Lock Record 是 HotSpot 的**实现私货**，不在四件套清单里。物理上它嵌在当前方法栈帧的固定槽位区域，是 JVM 生成的代码手动挪 SP 压出来的——Java 字节码层面完全不可见，方法返回时随帧一起作废，**不需要任何清理逻辑**（放在栈上的根本理由）。
+
+**作用**——三条，缺一不可：
+
+1. **保管原 Mark Word**（displaced header）：CAS 改写前把 hashcode、GC 年龄等备份进来，解锁恢复；
+2. **归属权证明**：配合 Mark Word 的指针完成"这把锁是谁的"的判定；
+3. **支持可重入**：线程重入同一把锁时不再 CAS，而是**每进一层再压一条记录**（displaced 槽为空做标记），解锁逐条弹出，弹到最后一条才真正还原 Mark Word。重入计数就藏在"栈里有几条记录"里。
+
+**大小**——解释器使用的完整条目 `BasicObjectLock` 是**两个机器字（64 位机 16 字节）**：8B 对象引用 + 8B displaced header（`BasicLock` 本体）。这个"抠"是刻意的：压一条 = 挪 16 字节 SP + 一次 CAS，就是无竞争 synchronized 的全部成本；对比重量级锁侧几十上百字节、带两个等待队列的堆外 ObjectMonitor——**轻/重的差距，本质就是"16 字节的栈槽 vs 几百字节的堆外对象 + 队列"**。它在线程栈上不在堆里，所以 JOL 看不到它。
+
+> 版本注记（JDK 15+）：新实现的快路径给每条线程加了私有的 **lock stack**（固定数组，记录自己持有的轻量级锁对象，每条也约 2 个字），加锁先查它，O(1) 判断"是不是我持有的"。Mark Word 存指针、备份还原、重入弹压的核心机制未变。
+
+**追问一：偏向锁都移除了，BasicObjectLock 怎么还在？**
+
+移除的是 **Mark Word 里的"偏向状态"**——biased_lock 位、线程 ID 布局、批量重偏向/撤销的逻辑（`biasedLocking.cpp` 被整个删掉）。BasicObjectLock/Lock Record 是**轻量级锁**的零件，不在删除清单里：三级锁（偏向/轻量/重量）共用"栈上压记录"这套基础设施，偏向锁砍掉的只是"连 CAS 都不做的线程 ID 比对"那条快路径。历史上 BasicObjectLock 比"三级锁"更早——它源自更原始的笨锁时代，偏向锁 2006 年（JDK 1.6）才来、2024 年（JDK 24）走了，它一直在。**偏向锁死的是"状态"，不是"锁记录这个器官"。**
+
+**追问二：16 字节？Mark Word 本身不才 8 字节吗？**
+
+16B 不是从 Mark Word 算出来的，是这个结构自己装了两样东西、每样一个机器字：
+
+```text
+BasicObjectLock = 16B
+├─ _obj（8B）                       ← 被锁对象的引用：这条记录在给谁记账
+└─ BasicLock（8B）
+     └─ _displaced_header（8B）     ← 原 Mark Word 的完整备份
+```
+
+- **displaced_header 必须是 8B**：要原样装下整个 Mark Word——hashcode(31) + age(4) + 各状态位，解锁时整体 CAS 换回，一个 bit 不能丢。Mark Word 是 8B，这个备份槽的下限就是 8B；
+- **_obj 也必须是 8B**：Mark Word 的指针指向锁记录（归属性），锁记录也要拿 `_obj` 反向定位对象（记账性）——否则重入场景弹到中间一条记录时，不知道该去恢复哪个对象。
+
+结构是双向的：**对象指向记录（归属性）+ 记录指回对象（记账性）**，缺一条腿可重入就不工作。8 + 8 = 16 是"备份 + 记账"的最小完整结构，不是"Mark Word 8B + 备份 8B"的简单相加。
+
 **hashcode 的插曲**（呼应上一篇）：轻量级锁要求 Mark Word 能整体复制进 Lock Record 并原样还原。如果对象在无锁期已经被算过 identity hashCode（写进了 Mark Word），没问题——hashcode 跟着一起搬进 Lock Record，解锁时一起搬回来。真正出问题的是历史偏向锁：它没有地方安放 hashcode，所以 JDK 8 时代"算过 hashCode 的对象无法进入偏向模式"，膨胀路径也会被改写。偏向锁死后这个坑消失了，但这条"Mark Word 空间不够用"的线索值得记住。
 
 ## 五、膨胀：竞争出现之后
@@ -125,6 +172,47 @@ ObjectMonitor 的核心字段（简化）：
 | `_recursions` | 可重入计数（`synchronized` 也是可重入锁） |
 
 到这里就能回答"重量级"到底重在哪：**park/unpark 线程涉及操作系统的线程调度**，传统实现要陷入内核态，上下文切换微秒级——比一次 CAS（纳秒级）贵几个数量级。
+
+### ObjectMonitor 深入：一张图看懂竞争的生命周期
+
+把四个字段的协作展开成一次完整的竞争过程（这是理解 `wait/notify` 和 `jstack` 输出的共同基础）：
+
+![ObjectMonitor 内部结构：_owner 与 _recursions、_cxq 竞争通道、_EntryList 等锁队列、_WaitSet 的 wait 房间，及解锁/notify 的流转路径](/images/concurrency/fig4-objectmonitor.svg)
+
+```text
+线程 B 尝试加锁的旅程：
+
+  B: CAS 改 Mark Word 失败 ──┐
+                             ▼
+                  ① 自适应自旋（原地忙等几次）
+                             │ 还没等到
+                             ▼
+                  ② CAS 压入 _cxq（竞争快速通道）
+                             │
+                             ▼
+                  ③ park 挂起 → 进入 _EntryList 排队
+                             ▼
+  A: 解锁 → 从 _EntryList/_cxq 唤醒一个线程（unpark）
+                             ▼
+                  ④ 被唤醒者重新竞争 CAS _owner（非公平：可能被新来的插队）
+                             ▼
+                  ⑤ 成功：_owner = 自己，_recursions = 0
+```
+
+几个字段的关键细节：
+
+- **`_cxq` 与 `_EntryList` 是两条队列，不是一条**。`_cxq`（ContentionList）是竞争瞬间的 LIFO 快速通道——失败者先用 CAS 把自己怼到链表头，无需拿 monitor 内部锁，成本极低；持有者解锁时把 `_cxq` 批量搬进 `_EntryList`，再从队头挑人唤醒。两段式设计的动机：让"排队的注册"和"唤醒的挑选"都尽量短，减少对 monitor 内部锁的争用。
+- **`_WaitSet` 是 `wait()` 的房间，不是等锁的队列**——这是最容易混的一点。调用 `wait()` 的线程是**已经拿到过锁、主动放弃**的：它从 `_owner` 退位、进入 `_WaitSet`，直到别的线程 `notify()` 把它挪回 `_EntryList` 重新排队抢锁。`_EntryList` 里的线程是"从没拿到过"，`_WaitSet` 里的线程是"拿到过又让出去了"——两者的觉醒时机完全不同（一个等解锁，一个等 notify）。这套机制第 08 篇讲 Condition 时会再次出现，结构几乎照搬。
+- **`_recursions` 让重量级锁支持重入**：轻量级锁靠"栈里有几条 Lock Record"计数（§4），膨胀后这些记录不再增长，重入次数改记在 `_recursions` 里——加一次锁 +1，解锁 -1，归零才真正放锁。
+- **`_owner` 的空值语义**：`_owner == null` 表示无主；自旋的线程本质是在反复读这个字段赌它变 null，然后 CAS 抢占。monitor deflation（安全点回收）也是拿"`_owner == null` 且队列为空"当回收条件。
+
+**它的内存与识别**：ObjectMonitor 是 C++ 对象，分配在 **native 内存（CHeap）**，不占 Java 堆——所以膨胀不增加堆占用，但增加 native 开销（这也是 `-XX:MonitorUsedDeflationThreshold` 这类参数存在的理由：膨胀泛滥会吃 native 内存）。`jstack` 里 `waiting to lock <0x…>` + `waiting on <0x…>` 的地址就是它对应的 Java 对象——排查死锁、锁竞争时你看到的锁信息全来自这里。
+
+**它的开销边界**：一次加锁 = CAS `_owner`（成功路径）；一次解锁 = CAS 清空 `_owner` + 可能的队列搬运与 unpark（有等待者时）。最坏路径 = park/unpark 的内核往返（微秒级）。理解这个边界，就能理解为什么 §7 的选型原则成立——临界区越短、竞争越少，留在轻量级/自旋的概率越大。
+
+到这里，"轻/重"的物理含义就完整了：**轻量级锁的全部状态是 16 字节的栈槽 + 一次 CAS；重量级锁是一个堆外对象 + 两条队列 + 可能的内核往返**。Java 的锁优化史（自旋、自适应、偏向、lock stack），就是不断把竞争从右边往左边赶的历史。
+
+顺带留一个钩子：这套"_owner + 等锁队列 + 条件等待集合"的结构是不是有点眼熟？它语义上就是一个**不可配置的非公平 ReentrantLock**——下一篇之后的 AQS 篇会看到，Doug Lea 把同样的三件套用纯 Java 重写了一遍，换来了公平模式、多个 Condition、tryLock 这些可配置能力。
 
 但要打破第二个刻板印象：**JDK 15+ 的重量级锁并不总是进内核**。它引入了自适应自旋——竞争失败的线程先原地自旋几次赌持有者很快释放（大多数临界区真的很短），自旋几次没等到才 park。这也是现代有竞争 `synchronized` 与 ReentrantLock 性能接近的原因。**"synchronized 一有竞争就奇慢无比"是 JDK 5 时代的老黄历。**
 
@@ -172,4 +260,4 @@ ObjectMonitor 的核心字段（简化）：
 
 下一篇把最后一个语言级关键字讲完：**volatile**。它只管可见性和有序性，不管原子性——为什么 `volatile int i; i++` 依然是错的？内存屏障（内存栅栏）到底是什么？内存语义最强的 DCL 单例为什么必须那么写？
 
-> 系列目录：[01 对象布局](/2027/01/23/concurrency-01-java-object-layout/) · [02 可见性与 JMM](/2027/01/30/concurrency-02-jmm-visibility/) · **03 synchronized 与锁升级** · 04 volatile 与内存屏障 · 05 AQS · 06 线程池 · 07 并发容器与原子类 · 08 协作工具与异步编程 · 09 虚拟线程
+> 系列目录：[01 对象布局](/2027/01/23/concurrency-01-java-object-layout/) · [02 可见性与 JMM](/2027/01/30/concurrency-02-jmm-visibility/) · **03 synchronized 与锁升级** · [04 volatile 与内存屏障](/2027/02/13/concurrency-04-volatile-memory-barriers/) · 05 AQS · 06 线程池 · 07 并发容器与原子类 · 08 协作工具与异步编程 · 09 虚拟线程

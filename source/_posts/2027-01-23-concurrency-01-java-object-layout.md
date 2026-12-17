@@ -11,7 +11,7 @@ tags:
 description: 用 JOL 实测对象在内存里的真实布局，讲清 Mark Word 各状态位的含义与 JDK 版本差异，说明它为什么是 synchronized 锁升级、CAS、伪共享的物理地基。
 ---
 
-> 这是「Java 并发编程笔记」系列的第一篇。写并发的文章容易变成 API 手册，我想反过来：先弄清"对象在内存里到底长什么样"。synchronized 锁升级、volatile、CAS、伪共享——这一系列概念全部踩在同一块 8 字节的内存上：**Mark Word**。看懂对象头，后面的并发知识就从"背概念"变成"看内存"。本文以 **JDK 17** 为基线，偏离处标注版本差异。
+> 这是「Java 并发编程笔记」系列的第一篇。写并发的文章容易变成 API 手册，我想反过来：先弄清"对象在内存里到底长什么样"。synchronized 锁升级、volatile、CAS、伪共享——这一系列概念全部踩在同一块 8 字节的内存上：**Mark Word**。看懂对象头，后面的并发知识就从"背概念"变成"看内存"。本文以 **JDK 25** 为基线（输出均为实测），涉及老版本行为时标注版本差异。
 
 ---
 
@@ -35,7 +35,7 @@ public class ObjectLayoutDemo {
 }
 ```
 
-JDK 17（默认开启指针压缩）下的输出：
+JDK 25（默认开启指针压缩）下的输出：
 
 ```text
 java.lang.Object object internals:
@@ -90,7 +90,7 @@ Instance size: 16 bytes
 
 Mark Word 是 64 位的，但它**不是固定结构**——同样的 8 字节，在不同状态下含义完全不同。这就是理解并发的前提：**同一个位置，多复用**。
 
-JDK 17 下的状态表（偏向锁已移除，只剩锁标志位 2 bit + 1 bit）：
+JDK 25 下的状态表（偏向锁已移除，只剩锁标志位 2 bit + 1 bit）：
 
 ![Mark Word 的五种状态：无锁存 hashcode 与 GC 年龄，加锁后变成指针](/images/concurrency/fig1-markword-states.svg)
 
@@ -104,13 +104,13 @@ JDK 17 下的状态表（偏向锁已移除，只剩锁标志位 2 bit + 1 bit�
 
 **为什么这么设计？** 因为 8 字节很宝贵，锁状态其实是"少量 bit 的差异"。JVM 的思路是：平常这块存 hashcode 和 GC 年龄；一旦加锁，hashcode 先被挪走（挪去哪，轻量级锁挪到 Lock Record，重量级锁挪到 ObjectMonitor），腾出来的位置存锁信息。
 
-> ⚠️ 网上流传最广的错误：直接背 JDK 8 的五状态表（含偏向锁）放到 JDK 17 上。JDK 15 起偏向锁默认禁用（JEP 374），JDK 24 彻底移除（JEP 450）——因为维护收益已低于成本（现代应用大多直接用 `ReentrantLock` / CAS）。所以本文的"锁升级"主线在 JDK 17 上实际是：**无锁 → 轻量级锁 → 重量级锁** 两级跳。偏向锁我会讲"它为什么被移除"，但不作为主线。
+> ⚠️ 网上流传最广的错误：直接背 JDK 8 的五状态表（含偏向锁）放到现代 JDK 上。JDK 15 起偏向锁默认禁用（JEP 374），JDK 24 彻底移除（JEP 450）——因为维护收益已低于成本（现代应用大多直接用 `ReentrantLock` / CAS）。所以本文的"锁升级"主线在 JDK 25 上实际是：**无锁 → 轻量级锁 → 重量级锁** 两级跳。偏向锁我会讲"它为什么被移除"，但不作为主线。
 
 ### identity hashCode 藏在哪里
 
 注意无锁状态下有个 `identity_hashcode`。它指**你没有重写 `hashCode()`** 时 Object 生成的那个哈希值——第一次调用 `hashCode()` 时才算，**算出后就写进 Mark Word，对象一辈子不变**。
 
-这个细节后面会变成一个漂亮的推论：轻量级锁要求 Mark Word 能整体复制到栈上恢复，但一旦 hashcode 被写入，锁膨胀路径会变。JDK 8 时代它直接导致"算过 hashCode 的对象不能进偏向模式"；JDK 17 偏向锁没了，这个坑也就没了——但理解这条线索，你就明白了"为什么 Mark Word 要这么抠门地复用"。
+这个细节后面会变成一个漂亮的推论：轻量级锁要求 Mark Word 能整体复制到栈上恢复，但一旦 hashcode 被写入，锁膨胀路径会变。JDK 8 时代它直接导致"算过 hashCode 的对象不能进偏向模式"；偏向锁移除后，这个坑也就没了——但理解这条线索，你就明白了"为什么 Mark Word 要这么抠门地复用"。
 
 ## 三、GC 年龄：Mark Word 里最容易被误解的 4 个 bit
 
@@ -141,15 +141,18 @@ synchronized (o) {
 }
 ```
 
-JDK 17 输出对比（简化）：
+JDK 25 输出对比（简化）：
 
 ```text
 before lock:  0x0000000000000001   → lock=01, 无锁
-holding lock: 0x00007f8a4c0xxxxx   → lock=00, 轻量级锁，
-                                      值 = 当前线程栈上 Lock Record 的地址
+holding lock: 0x0000000000000000   → lock=00, 轻量级锁（stacked 形态）：
+                                     锁信息转入持有线程私有的 lock stack，
+                                     Mark Word 只留"被持有"的标记
 ```
 
-注意 holding lock 时 Mark Word 的值变了——**从"状态描述"变成了"一个指针"**，指向当前线程栈帧里预分配的 `Lock Record`（JVM 在进入同步块时悄悄在栈上建的）。原 Mark Word 的内容被复制进 Lock Record 保存，解锁时 CAS 比对还原。这就是"轻量级锁"的本质：**用一次 CAS 把锁状态搬到栈上**，假设没有竞争，连操作系统内核都不用惊动。
+> JDK 17~23 的经典形态下，holding 的值是 `0x00007f8a4c0xxxxx` 这类**栈地址**——Mark Word 直接存指向当前线程栈上 Lock Record 的指针。"锁的归属权记在持有者的栈上"这个语义两版一致，差别只是记录的位置。
+
+注意 holding 时 Mark Word 的值变了——**从"状态描述"变成了"锁被持有"的标记**。锁的信息被转移到当前线程栈帧里预分配的 `Lock Record`（JVM 进入同步块时悄悄在栈上建的），原 Mark Word 的内容复制进去保存，解锁时 CAS 比对还原。这就是"轻量级锁"的本质：**用一次 CAS 把锁状态搬到栈上**，假设没有竞争，连操作系统内核都不用惊动。
 
 一旦真的发生竞争（第二个线程来抢），锁膨胀为重量级锁：Mark Word 变成指向堆外 C++ 对象 **ObjectMonitor** 的指针，`lock=10`。这里才有等待队列（`_EntryList`）、挂起线程（park/unpark）、系统调用——这也是"重量级"三个字的物理含义：**从用户态的指针改写，变成可能涉及内核态的线程调度**。
 
@@ -209,4 +212,4 @@ Space losses: 2 bytes internal
 
 下一篇我们回答：**为什么一个 `while (flag)` 死循环永远退不出来？**——两个线程都能"看到" `flag`，为什么一个改了另一个却看不见？这就进入 JMM（Java 内存模型）的世界：可见性、重排序与 happens-before。
 
-> 系列目录：**01 对象布局** · [02 可见性与 JMM](/2027/01/30/concurrency-02-jmm-visibility/) · [03 synchronized 与锁升级](/2027/02/06/concurrency-03-synchronized-lock-inflation/) · 04 volatile 与内存屏障 · 05 AQS · 06 线程池 · 07 并发容器与原子类 · 08 协作工具与异步编程 · 09 虚拟线程
+> 系列目录：**01 对象布局** · [02 可见性与 JMM](/2027/01/30/concurrency-02-jmm-visibility/) · [03 synchronized 与锁升级](/2027/02/06/concurrency-03-synchronized-lock-inflation/) · [04 volatile 与内存屏障](/2027/02/13/concurrency-04-volatile-memory-barriers/) · 05 AQS · 06 线程池 · 07 并发容器与原子类 · 08 协作工具与异步编程 · 09 虚拟线程
