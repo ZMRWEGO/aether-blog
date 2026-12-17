@@ -71,6 +71,21 @@ Instance size: 16 bytes
 
 > 版本注记：JDK 15 引入 `-XX:-UseCompressedClassPointers` 相关实验特性后，压缩指针默认开启到 JDK 16；JDK 17+ 在堆超过约 32GB 或显式关闭 `-XX:-UseCompressedOops` 时，Klass Pointer 变 8 字节，对象头 16B。
 
+### 题外话：为什么叫 Klass Pointer，不叫 Class Pointer
+
+因为 HotSpot 是用 **C++** 写的，而 `class` 是 C++ 的关键字——名字被语言本身占了。于是实现者把 Java 世界里的"类"概念统一改拼为 **klass**，指向它的指针就叫 Klass Pointer。HotSpot 源码里满地的 `markOop`、`instanceKlass`、`objArrayOop` 都是同一命名的遗迹。
+
+这个词背后藏着 HotSpot 最核心的设计——**oop-klass 双世界模型**：
+
+| 世界 | C++ 类型 | 是什么 |
+|---|---|---|
+| Java 对象世界 | `oop`（Ordinary Object Pointer） | 堆里那个对象本身：Mark Word + 字段数据 |
+| 元信息世界 | `klass`（如 `instanceKlass`） | 类元信息：方法表、字段偏移、字节码，只存一份 |
+
+你的 `new Object()` 是一个 oop；它通过 Klass Pointer 指向唯一的 klass，从而知道"我是谁、我有哪些方法、字段在哪个偏移"。分离的理由很经济：**元信息一万万个对象共享一份**（所以指针压缩后只需 4 字节）；**GC 只搬 oop 不搬 klass**（klass 住在元空间，生命周期完全不同）。
+
+顺带澄清一个常见混淆：`obj.getClass()` 返回的 `Class` 对象**不是** klass 本体——它是 klass 在 oop 世界里的"发言人"，每个类一个，也是堆对象。元信息本体住在元空间（JDK 8+；JDK 7 及以前在永久代，这就是"类元信息在哪"答案随版本变化的原因）。
+
 ## 二、Mark Word：一个字段，五种人生
 
 Mark Word 是 64 位的，但它**不是固定结构**——同样的 8 字节，在不同状态下含义完全不同。这就是理解并发的前提：**同一个位置，多复用**。
@@ -81,7 +96,7 @@ JDK 17 下的状态表（偏向锁已移除，只剩锁标志位 2 bit + 1 bit�
 
 | 锁状态 | 锁标志位（最后2bit） | Mark Word 存什么 |
 |---|---|---|
-| **无锁（Normal）** | `01` | `unused:31 | identity_hashcode:31 | unused:1 | age:4 | biased_lock:0 | lock:01` |
+| **无锁（Normal）** | `01` | `unused:25 | identity_hashcode:31 | unused:1 | age:4 | biased_lock:0 | lock:2`（合计 64 bit） |
 | **轻量级锁** | `00` | 指向**栈帧中 Lock Record** 的指针 |
 | **重量级锁** | `10` | 指向 ObjectMonitor（C++ 对象，含等待队列）的指针 |
 | **GC 标记** | `11` | 被 GC 用作标记位 |
@@ -147,21 +162,40 @@ holding lock: 0x00007f8a4c0xxxxx   → lock=00, 轻量级锁，
 
 ## 五、实例数据：字段会被重排
 
-对象布局不只关乎对象头。JVM 会**重排字段**以减少 padding，规则大致是：同类型字段聚在一起（long/double → int/float → short/char → byte/boolean → 引用），父类字段在前。看一个反例：
+对象布局不只关乎对象头。JVM 会**重排字段**以减少空间浪费，你在源码里写的声明顺序**根本不决定内存顺序**。实测验证：
 
 ```java
-class BadLayout {          // 理想中 8+4+4+1+1 = 18 → 补齐到 24
+class FieldOrder {
     long a;
     boolean b;
     long c;
     boolean d;
 }
-// 实测：a(8) b(1)+padding(7) c(8) d(1)+padding(7) = 32 字节
+// ClassLayout.parseInstance(new FieldOrder()).toPrintable()
 ```
 
-重排后其实 JVM 会把 `a, c` 和 `b, d` 分开聚拢，最终 24 字节——但如果你手动交错排列字段，某些关闭重排的场景（如 `-XX:-RestrictContended` 相关的继承锁位）会更差。**实践建议：把同类型字段放一起，long 在前，boolean/byte 在后**，这是零成本的内存优化。
+JDK 25 实测输出：
 
-这也是 `@Contended`（伪共享隔离）和 `LongAdder` 的 Cell 填充的物理基础：并发容器通过**人为填充字段**，把不同线程高频写的变量隔到不同缓存行（64B）里。第 07 篇讲 `ConcurrentHashMap` 计数和 `LongAdder` 时会回来用它。
+```text
+OFF  SZ  TYPE                     DESCRIPTION
+  0   8  (object header: mark)
+  8   4  (object header: class)
+ 12   1  boolean FieldOrder.b      ← 两个 boolean 被挪到了最前面
+ 13   1  boolean FieldOrder.d
+ 14   2  (alignment/padding gap)   ← 2 字节的洞
+ 16   8  long    FieldOrder.a      ← long 必须落在 8 的倍数偏移
+ 24   8  long    FieldOrder.c
+Instance size: 32 bytes
+Space losses: 2 bytes internal
+```
+
+解读这笔账：
+
+- 头 12B + 字段 18B = 30B → 补齐到 8 的倍数，**32B 是理论下限**；
+- JVM 自动做了**重排**（小类型前置填缝、long 组后置）和**对齐**（long 落 8 倍数偏移），只留了 2 字节的洞，接近最优；
+- **你手动调整声明顺序改变不了什么**——重排规则（同类型聚拢、大致大类型在前）是 JVM 的职权，除非用 `@sun.misc.Contended` 显式干预。
+
+所以"把同类型字段放一起"并不是让你手写优化，而是**理解 JVM 已经替你做了**。真正需要人出手的是另一件事：**缓存行对齐**。两个被不同线程高频写的变量如果碰巧落在同一条 64B 缓存行里（哪怕逻辑上毫无关系），每次写都会互相 invalidate 对方的缓存——这就是**伪共享（false sharing）**。`@Contended` 和 `LongAdder` 的 Cell 填充正是靠**人为填充字段**把热变量隔到不同缓存行。第 07 篇讲 `ConcurrentHashMap` 计数和 `LongAdder` 时会回来用它。
 
 ## 六、小结与下一篇预告
 
@@ -175,4 +209,4 @@ class BadLayout {          // 理想中 8+4+4+1+1 = 18 → 补齐到 24
 
 下一篇我们回答：**为什么一个 `while (flag)` 死循环永远退不出来？**——两个线程都能"看到" `flag`，为什么一个改了另一个却看不见？这就进入 JMM（Java 内存模型）的世界：可见性、重排序与 happens-before。
 
-> 系列目录：**01 对象布局** · [02 可见性与 JMM](/2027/01/30/concurrency-02-jmm-visibility/) · 03 synchronized 与锁升级 · 04 volatile 与内存屏障 · 05 AQS · 06 线程池 · 07 并发容器与原子类 · 08 协作工具与异步编程 · 09 虚拟线程
+> 系列目录：**01 对象布局** · [02 可见性与 JMM](/2027/01/30/concurrency-02-jmm-visibility/) · [03 synchronized 与锁升级](/2027/02/06/concurrency-03-synchronized-lock-inflation/) · 04 volatile 与内存屏障 · 05 AQS · 06 线程池 · 07 并发容器与原子类 · 08 协作工具与异步编程 · 09 虚拟线程
