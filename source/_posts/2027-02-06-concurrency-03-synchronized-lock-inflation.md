@@ -218,6 +218,64 @@ ObjectMonitor 的核心字段（简化）：
 
 还有一个常见疑问顺便回答：**膨胀是单向的**，Mark Word 一旦变成重量级状态，不会在竞争消失后自动降回轻量级。设计上"降级"需要再走一轮 CAS 换回，复杂度高而收益存疑，JVM 只在极特殊的 GC 时机做批量降级（JDK 15+ 仅针对闲置 monitor 的回收）。所以写代码时不要指望"偶尔竞争一下没关系的，会降回去"。
 
+### "重量级"正名：一个历史包袱
+
+很多读者会疑惑：都说 synchronized 重量级，可膨胀到 monitor 之后，它的实现逻辑（CAS + 自旋 + 队列 + park/unpark）不就和 ReentrantLock/AQS 一样吗？——直觉完全正确，这正是当代的事实。
+
+**"重量级"曾经是字面意思**：JDK 1.0~1.3 时代的 monitor 实现非常朴素，直接 `pthread_mutex`（OS 互斥量），每次加解锁都是真正的系统调用、内核态往返，基准显示比"自己写的 Java 层队列锁"慢一个数量级——Doug Lea 的 util.concurrent（J.U.C 前身）因此诞生，标签也从那时贴进所有教材。
+
+**今天两者已经趋同到同一个套路**：
+
+```text
+AQS:           CAS state → 失败入 CLH 队列 → park（LockSupport → Unsafe.park → OS futex）
+ObjectMonitor: CAS _owner → 自适应自旋 → _cxq/_EntryList → park（ParkEvent → OS futex）
+```
+
+注意最后一层：**两者最终都调用同一个 OS 挂起原语**——ReentrantLock 的 `LockSupport.park()` 底层就是 `Unsafe.park`，一样要进内核。挂起线程没有任何纯 Java 的办法，这是所有锁共享的物理底边。所以单次无竞争加锁，monitor 的 CAS `_owner` 和 AQS 的 CAS `state` 成本同量级，甚至快路径 synchronized 更便宜（不用 new 锁对象）。
+
+**今天的"重"，重的是机制不是操作**——monitor 是一台每个对象都背着、永远拆不掉的全自动机器：
+
+| 差异 | ObjectMonitor | AQS/ReentrantLock |
+|---|---|---|
+| 管辖范围 | 每个对象都可能膨胀，JVM 必须为全宇宙对象准备膨胀/回收/和 GC 协作的全套机制 | 只服务显式锁，opt-in，用几个建几个 |
+| 状态存放 | Mark Word——8 字节里抠出来，要处理 hashcode 搬家、状态位编码、膨胀不可逆 | `state` 就是普通 int 字段，随便用 |
+| 假设条件 | 必须正确处理一切场景（wait/notify、hashCode、异常路径），通用性即复杂度 | 假设简单，Java 层代码好改好验证 |
+| 可配置性 | 零配置，行为写死 | 公平性、Condition、tryLock 全是参数 |
+
+**那为什么不干脆用 AQS 实现 monitor？** 三个原因：
+
+1. **鸡生蛋问题**：Java 类初始化本身要加锁（`<clinit>` 的 monitor）——AQS 是 Java 类，它自己被初始化之前锁系统必须已经能用。锁机制必须比 Java 库更底层；
+2. **隐式全量附着**：`synchronized` 锁任意对象，monitor 必须能附着到任何对象头。若照搬 AQS 模式（每把锁一个 Java 对象持一个 state），几十亿对象的堆直接爆炸——Mark Word 复用是被迫的，也是聪明的；
+3. **park/unpark 本身就是 native**：AQS 的"纯 Java"只覆盖队列管理和自旋，挂起那一步永远在 native。"Java 重写"省下的是队列管理的可维护性，不是内核成本。
+
+历史脉络一句话：**monitor 曾因实现简陋而"重"→ J.U.C 用更聪明的纯 Java 队列反超 → JDK 15+ 反过来把 J.U.C 的思路（自旋、lock stack）吸收回 monitor**。两者在实现逻辑上已经趋同，差距只剩"通用机器 vs 专用工具"的结构性成本。
+
+### park 与 pthread_mutex：挂起原语的两个时代
+
+上面反复出现 park，值得把这对概念掰清——它们经常被混为"都是 OS 的锁"，语义角色完全不同：**`pthread_mutex` 是一把"锁"，`Unsafe.park` 是一个"线程开关"**。
+
+`pthread_mutex` 是**抢锁原语**："我要进去，让我等到能进去为止"——调用方把排队、竞争、唤醒全部委托给内核，线程一进 `lock()`，何时醒来由内核的 mutex 结构决定。`Unsafe.park` 是**挂起原语**："让我睡，有人叫我再醒"——它根本不知道锁为何物，没有资源、没有队列、没有归属权，只是"挂起当前线程 / 定向唤醒指定线程"。谁先谁后、怎么排，全靠调用方在用户态自己排队。
+
+| | pthread_mutex（老 monitor 用法） | Unsafe.park（AQS/现代 monitor 用法） |
+|---|---|---|
+| 语义 | 抢一把锁，阻塞到拿到 | 挂起自己，等定向唤醒 |
+| 竞争队列在谁那 | 内核的 mutex 结构里 | 用户态（AQS 的 CLH 队列 / monitor 的 _cxq） |
+| 唤醒谁 | 内核决定，不可控不可配置 | 调用方指定线程，定向 `unpark(t)` |
+| 公平性 | 内核实现说了算 | 用户态队列策略可编程（公平/非公平） |
+| 唤醒记忆 | 无——unlock 唤醒的是"正在等的" | **有 permit 记忆**——unpark 先于 park，park 立即返回（防丢失唤醒） |
+| 中断/超时 | Java 老封装没接上 | 原生支持（`parkNanos`、中断响应） |
+
+Java 全面转向 park 路线的原因就在表里：排队策略被锁死在内核里，就做不出公平锁、中断响应、多 Condition——这些都需要**自己控制队列**。park 路线把问题拆成两半：
+
+```text
+排队/竞争判断：用户态（CAS + 自维护队列）→ 快、可编程
+挂起/唤醒：    只在真需要睡时调用一次 park → 内核只干最笨的活
+```
+
+这就是 AQS 的全部秘密：**它不是比 pthread_mutex 更好的锁，它是"把锁的排队逻辑从内核搬回用户态，只借用内核的线程挂起开关"**。Linux 底层两者其实殊途同归于 futex——无竞争时都在用户态 CAS 解决，竞争时都 `futex_wait`；区别在语义层：mutex 的 futex 等"锁可用"，park 的 futex 等"某个地址被改"——前者队列在内核锁结构，后者在用户态任意地址上等信号。
+
+> 一句话总结：pthread_mutex 把"排队+竞争+唤醒"整套外包给内核，Java 失去一切控制权；Unsafe.park 只外包"挂起/唤醒"一个动作，排队自己排——这是 AQS 可编程、能实现公平锁和 Condition 的根源，也是下一篇的入口。
+
 ## 六、偏向锁兴亡史：一个优化是怎么死的
 
 第 01 篇我们说过 Mark Word 里有 26 个"偏向锁的遗位"。这块历史值得单独讲，因为它是一部教科书级的**优化失效案例**。
