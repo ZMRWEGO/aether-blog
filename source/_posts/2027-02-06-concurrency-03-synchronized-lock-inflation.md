@@ -201,8 +201,8 @@ ObjectMonitor 的核心字段（简化）：
 
 几个字段的关键细节：
 
-- **`_cxq` 与 `_EntryList` 是两条队列，不是一条**。`_cxq`（ContentionList）是竞争瞬间的 LIFO 快速通道——失败者先用 CAS 把自己怼到链表头，无需拿 monitor 内部锁，成本极低；持有者解锁时把 `_cxq` 批量搬进 `_EntryList`，再从队头挑人唤醒。两段式设计的动机：让"排队的注册"和"唤醒的挑选"都尽量短，减少对 monitor 内部锁的争用。
-- **`_WaitSet` 是 `wait()` 的房间，不是等锁的队列**——这是最容易混的一点。调用 `wait()` 的线程是**已经拿到过锁、主动放弃**的：它从 `_owner` 退位、进入 `_WaitSet`，直到别的线程 `notify()` 把它挪回 `_EntryList` 重新排队抢锁。`_EntryList` 里的线程是"从没拿到过"，`_WaitSet` 里的线程是"拿到过又让出去了"——两者的觉醒时机完全不同（一个等解锁，一个等 notify）。这套机制第 08 篇讲 Condition 时会再次出现，结构几乎照搬。
+- **`_cxq` 与 `_EntryList` 是两条队列，不是一条**。`_cxq`（ContentionList）是竞争瞬间的 LIFO 快速通道——失败者先用 CAS 把自己怼到链表头，无需拿 monitor 内部锁，成本极低；持有者解锁时把 `_cxq` **按现有顺序（即 LIFO）原样**搬进 `_EntryList` 头部，再从队头挑人唤醒。注意这意味着 `_EntryList` 的成员排列实际继承了 LIFO——**最晚来排队的线程最先被唤醒**（它的缓存还热、恢复成本最低，性能优先、牺牲 FIFO 公平）。两段式设计的动机：让"排队的注册"和"唤醒的挑选"都尽量短，减少对 monitor 内部锁的争用。
+- **`_WaitSet` 是 `wait()` 的房间，不是等锁的队列**——这是最容易混的一点。调用 `wait()` 的线程是**已经拿到过锁、主动放弃**的：它从 `_owner` 退位、进入 `_WaitSet`，直到别的线程 `notify()` 把它挪回 `_EntryList` 重新排队抢锁。`_EntryList` 里的线程是"从没拿到过"，`_WaitSet` 里的线程是"拿到过又让出去了"——两者的觉醒时机完全不同（一个等解锁，一个等 notify）。这套机制第 07 篇讲 Condition 时会再次出现，结构几乎照搬。
 - **`_recursions` 让重量级锁支持重入**：轻量级锁靠"栈里有几条 Lock Record"计数（§4），膨胀后这些记录不再增长，重入次数改记在 `_recursions` 里——加一次锁 +1，解锁 -1，归零才真正放锁。
 - **`_owner` 的空值语义**：`_owner == null` 表示无主；自旋的线程本质是在反复读这个字段赌它变 null，然后 CAS 抢占。monitor deflation（安全点回收）也是拿"`_owner == null` 且队列为空"当回收条件。
 
@@ -306,7 +306,7 @@ Java 全面转向 park 路线的原因就在表里：排队策略被锁死在内
 
 **选型一句话：不需要 tryLock / 可中断 / 公平 / 多 Condition，就用 `synchronized`。** 它是默认项，ReentrantLock 是按需升级项。这个原则的底层逻辑：`synchronized` 的功能子集 + 更强的错误安全性 + 相当的性能，构成默认值；显式锁用"多出来的能力"作为启用理由，而不是"看起来更专业"。
 
-`wait()`/`notify()` 这对老搭档的可恨之处（虚假唤醒、必须包在 while 里）留到第 08 篇和 Condition 一起清算。
+`wait()`/`notify()` 这对老搭档的可恨之处（虚假唤醒、必须包在 while 里）留到第 07 篇和 Condition 一起清算。
 
 ## 八、小结与下一篇预告
 
@@ -318,4 +318,4 @@ Java 全面转向 park 路线的原因就在表里：排队策略被锁死在内
 
 下一篇把最后一个语言级关键字讲完：**volatile**。它只管可见性和有序性，不管原子性——为什么 `volatile int i; i++` 依然是错的？内存屏障（内存栅栏）到底是什么？内存语义最强的 DCL 单例为什么必须那么写？
 
-> 系列目录：[01 对象布局](/2027/01/23/concurrency-01-java-object-layout/) · [02 可见性与 JMM](/2027/01/30/concurrency-02-jmm-visibility/) · **03 synchronized 与锁升级** · [04 volatile 与内存屏障](/2027/02/13/concurrency-04-volatile-memory-barriers/) · 05 AQS · 06 线程池 · 07 并发容器与原子类 · 08 协作工具与异步编程 · 09 虚拟线程
+> 系列目录：[01 对象布局](/2027/01/23/concurrency-01-java-object-layout/) · [02 可见性与 JMM](/2027/01/30/concurrency-02-jmm-visibility/) · **03 synchronized 与锁升级** · [04 volatile 与内存屏障](/2027/02/13/concurrency-04-volatile-memory-barriers/) · [05 AQS](/2027/02/20/concurrency-05-aqs/) · [06 线程池](/2027/02/27/concurrency-06-thread-pool/) · [07 协作工具、ThreadLocal 与异步编程](/2027/03/06/concurrency-07-cooperation-threadlocal-async/) · 08 虚拟线程

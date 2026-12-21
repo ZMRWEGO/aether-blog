@@ -124,6 +124,31 @@ lock addl $0, (%rsp)       ; volatile 写 = 多一条带 lock 前缀的指令
 
 `lock` 前缀让这条指令独占缓存行、排空 store buffer——效果等同 `mfence` 但更便宜。**"volatile 慢十倍"是 ARM 等弱内存模型平台或远古 JVM 的老黄历**；在 x86 上无竞争场景，volatile 读的开销接近普通读。别因为这个谣言绕开它。
 
+### 读那一侧为什么"看起来什么都没做"
+
+一个常见误解是"volatile 读会让缓存失效、强制读主存"。**失效动作发生在写侧，读侧是被动的**：
+
+```text
+核心 A（写侧）                          核心 B（读侧）
+volatile 写
+  └─ lock 指令
+      └─ 排空 store buffer
+      └─ MESI RFO ── Invalidate ──→  B 的副本被动标为 I（B 此刻什么都不用做）
+        （获得独占权，写入生效）
+                                        volatile 读
+                                          └─ LoadLoad（x86 空操作，仅约束编译器
+                                             不许 hoist/提前，程序必须真读）
+                                          └─ mov 读 → 副本是 I = 未命中
+                                          └─ 总线嗅探 → 从 A 的缓存直传新值
+                                             （M→S 缓存间传输，通常不回 DRAM）
+```
+
+三个推论：
+
+1. **失效的主语是写者**：MESI 的 Invalidate 广播让其他核心副本作废；读者只是"受害者"，读时发现行是 I 状态才触发未命中重取；
+2. **未命中 ≠ 读主存**：最新值大概率还在写核心的缓存里（M 状态），缓存到缓存直传比访问 DRAM 快一个量级；只有该行已被淘汰时才真正回 DRAM；
+3. **开销几乎全在写侧**：RFO 广播 + 等全核确认 + 排空 store buffer 是跨核心同步；读侧只是普通 mov 加一次可能的缓存未命中——这就是下文代价表"读接近普通 mov"的硬件根据。
+
 ## 四、i++ 的三种正确姿势
 
 回到开场的丢失更新，三种修复各有适用场景：
@@ -212,7 +237,8 @@ volatile 适合的三类场景（共同特征：**写少读多、单一变量、
 |---|---|
 | "volatile 比普通变量慢 10 倍" | 读：x86 上几乎零开销（普通 mov）；写：多一条 lock 前缀指令（~十几 ns） |
 | "volatile 变量读写都要走主内存" | 有 MESI 在，读通常命中本核心缓存行即可，只是要确认行有效；不是每次都去 DRAM |
-| "volatile 会导致缓存全部失效" | 失效的是**这一个缓存行**，不是整个缓存 |
+| "volatile 会导致缓存全部失效" | 失效的是**这一个缓存行**，不是整个缓存；且失效动作是**写侧** MESI 广播做的，读侧只是被动未命中重取（见 §三"读那一侧"） |
+| "volatile 读要读主内存" | 通常走**缓存间直传**（写核心的 M 行 → 读核心），比访问 DRAM 快一个量级 |
 | ARM 等弱内存模型平台 | 屏障代价确实更高，但那是平台特性不是 Java 语义问题 |
 
 真正的代价是**能力边界**：它不能做复合操作、不能保护多个变量的联动（要么加锁，要么只发布"不可变快照"）。把 volatile 用在需要原子的地方（如 i++），比不用它更危险——因为代码"看起来加了保护"。
@@ -240,4 +266,4 @@ volatile 适合的三类场景（共同特征：**写少读多、单一变量、
 
 下一篇进入 J.U.C 的地基：**AQS（AbstractQueuedSynchronizer）**。第 03 篇埋的钩子兑现——AQS 就是 ObjectMonitor 思想的 Java 重写版，`state` + CLH 队列 + Condition 三件套，ReentrantLock、Semaphore、CountDownLatch 全是它的换皮。看完这篇再看 AQS，你会觉得每个概念都有对照物。
 
-> 系列目录：[01 对象布局](/2027/01/23/concurrency-01-java-object-layout/) · [02 可见性与 JMM](/2027/01/30/concurrency-02-jmm-visibility/) · [03 synchronized 与锁升级](/2027/02/06/concurrency-03-synchronized-lock-inflation/) · **04 volatile 与内存屏障** · 05 AQS · 06 线程池 · 07 并发容器与原子类 · 08 协作工具与异步编程 · 09 虚拟线程
+> 系列目录：[01 对象布局](/2027/01/23/concurrency-01-java-object-layout/) · [02 可见性与 JMM](/2027/01/30/concurrency-02-jmm-visibility/) · [03 synchronized 与锁升级](/2027/02/06/concurrency-03-synchronized-lock-inflation/) · **04 volatile 与内存屏障** · [05 AQS](/2027/02/20/concurrency-05-aqs/) · [06 线程池](/2027/02/27/concurrency-06-thread-pool/) · [07 协作工具、ThreadLocal 与异步编程](/2027/03/06/concurrency-07-cooperation-threadlocal-async/) · 08 虚拟线程

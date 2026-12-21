@@ -127,7 +127,7 @@ JMM 虽然是契约，但它确实给出了一个**叙述用的抽象结构**—
 | `store` / `write` | 脏缓存行写回；排空 store buffer |
 | `lock` / `unlock` | 缓存锁 / `lock` 前缀指令（CAS）+ monitor 结构操作 |
 | **volatile 写的"立即刷回"** | StoreLoad 屏障排空 store buffer，让写入尽快全局可见 |
-| **volatile 读的"失效重读"** | 使本核心对应缓存行失效（MESI I 状态），强制从其他核心/内存重拉 |
+| **volatile 读的"失效重读"** | 失效动作发生在**写侧**：写核心通过 MESI 的 Invalidate 总线广播，把其他核心的副本置为 I 状态。读核心是被失效方——本次读缓存未命中，向总线嗅探，从写核心的缓存**直传新值**（M→S，通常不回 DRAM） |
 
 这张表的价值在于两点：
 
@@ -222,4 +222,4 @@ worker.interrupt();                    // 或 worker.join() 后自然结束
 
 下一篇我们正面刚锁：`synchronized` 到底做了什么？上一篇我们已经在 Mark Word 里见过轻量级锁和重量级锁的身影，这次把**锁升级的完整过程**——CAS、Lock Record、ObjectMonitor——拆到底层讲透。
 
-> 系列目录：01 [对象布局](/2027/01/23/concurrency-01-java-object-layout/) · **02 可见性与 JMM** · [03 synchronized 与锁升级](/2027/02/06/concurrency-03-synchronized-lock-inflation/) · [04 volatile 与内存屏障](/2027/02/13/concurrency-04-volatile-memory-barriers/) · 05 AQS · 06 线程池 · 07 并发容器与原子类 · 08 协作工具与异步编程 · 09 虚拟线程
+> 系列目录：01 [对象布局](/2027/01/23/concurrency-01-java-object-layout/) · **02 可见性与 JMM** · [03 synchronized 与锁升级](/2027/02/06/concurrency-03-synchronized-lock-inflation/) · [04 volatile 与内存屏障](/2027/02/13/concurrency-04-volatile-memory-barriers/) · [05 AQS](/2027/02/20/concurrency-05-aqs/) · [06 线程池](/2027/02/27/concurrency-06-thread-pool/) · [07 协作工具、ThreadLocal 与异步编程](/2027/03/06/concurrency-07-cooperation-threadlocal-async/) · 08 虚拟线程
