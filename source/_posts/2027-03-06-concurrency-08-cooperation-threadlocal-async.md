@@ -47,6 +47,82 @@ synchronized (lock) {
 
 **判决**：wait/notify 是"能用手写对但几乎没人手写对"的 API。Condition（05 篇）把它收进框架——精确唤醒、多条件集合、不响应中断的可选等待，加上 AQS 代管防丢失唤醒。**新代码不要手写 wait/notify；面试聊到它，聊的是陷阱而非用法。**
 
+## 二点五、手写一版：生产者-消费者（含锁粒度的极限测试）
+
+陷阱讲完了，正确的手写姿势长这样——链表版有界缓冲，生产者放满就等、消费者取空就等：
+
+```java
+import java.util.LinkedList;
+import java.util.Queue;
+
+public class SimpleBuffer {
+    private final Queue<Integer> queue = new LinkedList<>();
+    private final int capacity;
+
+    public SimpleBuffer(int capacity) { this.capacity = capacity; }
+
+    public synchronized void put(int x) throws InterruptedException {
+        while (queue.size() == capacity)    // 满 → 等
+            wait();
+        queue.add(x);
+        notifyAll();                        // 可能在等"非空"
+    }
+
+    public synchronized int take() throws InterruptedException {
+        while (queue.isEmpty())             // 空 → 等
+            wait();
+        int x = queue.poll();
+        notifyAll();                        // 可能在等"非满"
+        return x;
+    }
+}
+```
+
+每一行都对应前面讲过的机制：`while` 重查（防虚假唤醒）、`wait()` 自动释放锁（从 `_owner` 退位进 `_WaitSet`）、`notifyAll`（生产者和消费者等的是**不同条件**却共享一个 `_WaitSet`，用 `notify` 会叫错人、丢信号）。注意 `LinkedList` 本身不是线程安全的，安全的前提是**所有访问都被锁保护、且不把队列引用暴露出去**。
+
+这个版本的低效之处正是 §二的结论落地：`notifyAll` 广撒网，每次放/取叫醒全部等待者，大多数醒来发现条件不满足又睡回去。想精准唤醒？那就得动锁的粒度——这里正好做一个极限测试。
+
+### 锁粒度的三层：synchronized 能走到哪一步
+
+**① 缩小锁范围**：把锁只包住临界区那几行。本例方法体里全是临界区，没得削——此路不通。
+
+**② 换锁对象**：synchronized 的下限不是"当前对象"——括号里锁谁就是谁，专用锁对象、跨实例共享都可以。但"锁 this"改"锁别的对象"不改变粒度，略过。
+
+**③ 拆分锁**：生产者关心"满没满"，消费者关心"空不空"——争的本就不是同一资源，用两把锁：
+
+```java
+private final Object putLock = new Object();   // 生产者互斥（争队尾）
+private final Object takeLock = new Object();  // 消费者互斥（争队头）
+```
+
+**生产者之间、消费者之间分别并行了**——这是 `LinkedBlockingQueue` 双锁算法（putLock/takeLock）的雏形。但立刻撞上一堵墙：
+
+```java
+public void put(int x) throws InterruptedException {
+    synchronized (putLock) {
+        while (size == capacity) putLock.wait();
+        queue.add(x);
+        takeLock.notifyAll();        // ✗ IllegalMonitorStateException！
+                                     // notify 只能叫醒"同一把锁"上等待的线程
+    }
+}
+```
+
+**wait/notify 与 monitor 强绑定：想叫醒等在 `takeLock` 上的消费者，必须先持有 `takeLock`**。只能反手抢对方的锁硬叫：
+
+```java
+// put 尾部追加
+synchronized (takeLock) {            // 反手抢另一把锁——并行度在这里串行化回来
+    takeLock.notifyAll();
+}
+```
+
+能工作，但代价明显：**每次跨条件唤醒都多抢一次对方的锁，put/take 在唤醒点重新串行化**，拆锁赢来的并行度被叫醒动作吃回去一半。老版 `LinkedBlockingQueue` 真就是这么干的（`signalNotEmpty()` 里 `takeLock.lock(); notEmpty.signal();`），JDK 9 重写才简化。
+
+**④ 真正的正解需要两样 synchronized 给不了的东西**：数据结构配合读写分离（put 只动 tail、take 只动 head，共享计数用 `AtomicInteger`，两把锁就不用保护同一个 count）+ Condition 的定向唤醒（signal 指定 Condition，不需要抢对方的锁）。这正是现代 `LinkedBlockingQueue` 的实现。
+
+一句话总结这轮极限测试：**synchronized 的粒度下限不是"当前对象"，但 wait/notify 与 monitor 强绑定，拆锁必撞墙；想真正拆锁，需要数据结构配合读写分离 + Condition 的定向唤醒**——也是生产环境直接用 `LinkedBlockingQueue` 而不手写的根本原因。
+
 ## 三、闭门三件套：用 AQS 三问三分钟读透
 
 第 05 篇的公式（state 什么语义？tryAcquire 怎么写？几个 Condition？）直接套：
