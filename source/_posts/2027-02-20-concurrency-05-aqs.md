@@ -263,7 +263,7 @@ signal(): ① 把 Condition 队列头节点挪到 AQS 同步队列的尾部
 2. 被唤醒后**必须用 while 重新检查条件**（虚假唤醒 + 条件可能已被别人改掉）；
 3. signal 只挪队列不抢锁——被唤醒者从 await 返回前还要走一遍 acquire。
 
-AQS 用**两条队列**实现这套语义：同步队列（抢锁的）+ 每个 Condition 一条等待队列（让出锁的）——对照 monitor 的 `_EntryList/_cxq`（等锁）+ `_WaitSet`（让出的），一一对应。区别还是那个：monitor 只有一个 `_WaitSet`（一个对象只能有一组 wait/notify 语义），AQS 一把锁可以有任意多个 Condition，生产者-消费者可以分别 `notFull`/`notEmpty` 精准唤醒——`ArrayBlockingQueue` 的源码正是这么写的（第 07 篇展开）。
+AQS 用**两条队列**实现这套语义：同步队列（抢锁的）+ 每个 Condition 一条等待队列（让出锁的）——对照 monitor 的 `_EntryList/_cxq`（等锁）+ `_WaitSet`（让出的），一一对应。区别还是那个：monitor 只有一个 `_WaitSet`（一个对象只能有一组 wait/notify 语义），AQS 一把锁可以有任意多个 Condition，生产者-消费者可以分别 `notFull`/`notEmpty` 精准唤醒——`ArrayBlockingQueue` 的源码正是这么写的（第 08 篇展开）。
 
 ## 六、设计启示：模板方法 + 收拢竞争管理
 
@@ -273,7 +273,7 @@ AQS 用**两条队列**实现这套语义：同步队列（抢锁的）+ 每个 
 
 **② 把 ObjectMonitor 的"不可配置"变成"参数"**。第 03 篇列的 monitor 三大结构性劣势（写死非公平、单 WaitSet、零配置），在 AQS 里分别变成了 `hasQueuedPredecessors()` 判断、`newCondition()`、钩子方法——**同样的三件套，放在 Java 层就成了积木**。代价是队列节点都是堆上对象（Node 分配 + GC 压力）和更高的抽象开销，这就是它和 monitor 最终"打平"的原因：谁也没赢，各吃各的场景。
 
-理解了 AQS，J.U.C 的阅读地图就打开了：看到任何同步器，先问三个问题——**state 什么语义？tryAcquire 怎么写？Condition 有几个？** Semaphore、CountDownLatch、线程池的 Worker（第 06 篇）、`ArrayBlockingQueue`（第 07 篇）全部用这套问答阅读。
+理解了 AQS，J.U.C 的阅读地图就打开了：看到任何同步器，先问三个问题——**state 什么语义？tryAcquire 怎么写？Condition 有几个？** Semaphore、CountDownLatch、线程池的 Worker（第 06 篇）、`ArrayBlockingQueue`（第 08 篇）全部用这套问答阅读。
 
 ### 附：为什么一个叫 wait、一个叫 await
 
@@ -295,4 +295,4 @@ AQS 用**两条队列**实现这套语义：同步队列（抢锁的）+ 每个 
 
 下一篇讲**线程池**。它表面上是"复用线程的工具"，实际是 AQS 的又一个换皮：Worker 自己就是一把锁（state 0/1 表示是否空闲），`getTask` 的阻塞取任务靠的不是 wait/notify 而是阻塞队列——我们将回答三个高频面试题：核心线程数怎么定（不是背 N+1）、拒绝策略怎么选、shutdown/shutdownNow 到底差在哪。
 
-> 系列目录：[01 对象布局](/2027/01/23/concurrency-01-java-object-layout/) · [02 可见性与 JMM](/2027/01/30/concurrency-02-jmm-visibility/) · [03 synchronized 与锁升级](/2027/02/06/concurrency-03-synchronized-lock-inflation/) · [04 volatile 与内存屏障](/2027/02/13/concurrency-04-volatile-memory-barriers/) · **05 AQS** · [06 线程池](/2027/02/27/concurrency-06-thread-pool/) · [07 协作工具、ThreadLocal 与异步编程](/2027/03/06/concurrency-07-cooperation-threadlocal-async/) · 08 虚拟线程
+> 系列目录：[01 对象布局](/2027/01/23/concurrency-01-java-object-layout/) · [02 可见性与 JMM](/2027/01/30/concurrency-02-jmm-visibility/) · [03 synchronized 与锁升级](/2027/02/06/concurrency-03-synchronized-lock-inflation/) · [04 volatile 与内存屏障](/2027/02/13/concurrency-04-volatile-memory-barriers/) · **05 AQS** · [06 线程池](/2027/02/27/concurrency-06-thread-pool/) · [07 ConcurrentHashMap 与原子类](/2027/03/03/concurrency-07-concurrenthashmap-atomics/) · [08 协作工具、ThreadLocal 与异步编程](/2027/03/06/concurrency-08-cooperation-threadlocal-async/) · 09 虚拟线程

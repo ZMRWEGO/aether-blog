@@ -1,5 +1,5 @@
 ---
-title: Java 并发 07：协作工具、ThreadLocal 与异步编程
+title: Java 并发 08：协作工具、ThreadLocal 与异步编程
 date: 2027-03-06 09:00:00
 series: Java 并发编程笔记
 categories:
@@ -12,7 +12,7 @@ tags:
 description: 终审 wait/notify 的三大陷阱，用 AQS 三问读透 CountDownLatch/CyclicBarrier/Semaphore 的换皮差异，深入 ThreadLocal 的内存泄漏链与线程池传播断裂，最后用 CompletableFuture 把异步编排讲成"任务DAG"。
 ---
 
-> 这是「Java 并发编程笔记」系列的第七篇。这一篇收拢"多线程协作"的全部工具：先给 `wait/notify` 下终审判决（还第 03 篇的账），再用第 05 篇的"阅读三问"三分钟读透 CountDownLatch/CyclicBarrier/Semaphore，然后深入 ThreadLocal 的原理与内存泄漏链，最后用 CompletableFuture 把异步编排讲成"任务 DAG"。基线 JDK 25。
+> 这是「Java 并发编程笔记」系列的第八篇。这一篇收拢"多线程协作"的全部工具：先给 `wait/notify` 下终审判决（还第 03 篇的账），再用第 05 篇的"阅读三问"三分钟读透 CountDownLatch/CyclicBarrier/Semaphore，然后深入 ThreadLocal 的原理与内存泄漏链，最后用 CompletableFuture 把异步编排讲成"任务 DAG"。基线 JDK 25。
 
 ---
 
@@ -157,4 +157,4 @@ Result r = result.join();                        // 只在最终出口等一次
 
 下一篇收官：**虚拟线程（JEP 444，JDK 21 正式）**。它要回答这一路埋下的最大伏笔——既然挂起线程必须进内核、每条线程 1MB 栈，那"百万并发连接"怎么办？虚拟线程的答案是：**把"挂起"变成用户态操作，栈搬进堆里**。Thread 的抽象被一分为二，我们写的 `synchronized`/线程池在虚拟线程世界会遇到什么新坑（pin 问题），收官篇见。
 
-> 系列目录：[01 对象布局](/2027/01/23/concurrency-01-java-object-layout/) · [02 可见性与 JMM](/2027/01/30/concurrency-02-jmm-visibility/) · [03 synchronized 与锁升级](/2027/02/06/concurrency-03-synchronized-lock-inflation/) · [04 volatile 与内存屏障](/2027/02/13/concurrency-04-volatile-memory-barriers/) · [05 AQS](/2027/02/20/concurrency-05-aqs/) · [06 线程池](/2027/02/27/concurrency-06-thread-pool/) · **07 协作工具、ThreadLocal 与异步编程** · 08 虚拟线程
+> 系列目录：[01 对象布局](/2027/01/23/concurrency-01-java-object-layout/) · [02 可见性与 JMM](/2027/01/30/concurrency-02-jmm-visibility/) · [03 synchronized 与锁升级](/2027/02/06/concurrency-03-synchronized-lock-inflation/) · [04 volatile 与内存屏障](/2027/02/13/concurrency-04-volatile-memory-barriers/) · [05 AQS](/2027/02/20/concurrency-05-aqs/) · [06 线程池](/2027/02/27/concurrency-06-thread-pool/) · [07 ConcurrentHashMap 与原子类](/2027/03/03/concurrency-07-concurrenthashmap-atomics/) · **08 协作工具、ThreadLocal 与异步编程** · 09 虚拟线程

@@ -90,7 +90,7 @@ final void runWorker(Worker w) {
 }
 ```
 
-注意 ①：核心线程为什么能"一直活着"？`getTask` 里对核心 worker 用 `workQueue.take()` **阻塞式取任务**——不是 while 空转、也不是 wait/notify，就是第 07 篇要讲的阻塞队列。非核心 worker 用 `poll(keepAliveTime)`：等这么久没活，返回 null，线程退出——**keepAliveTime 的"裁员"机制就一行代码**。
+注意 ①：核心线程为什么能"一直活着"？`getTask` 里对核心 worker 用 `workQueue.take()` **阻塞式取任务**——不是 while 空转、也不是 wait/notify，就是第 08 篇要讲的阻塞队列。非核心 worker 用 `poll(keepAliveTime)`：等这么久没活，返回 null，线程退出——**keepAliveTime 的"裁员"机制就一行代码**。
 
 ## 四、队列与拒绝策略：选型就是选"过载时的行为"
 
@@ -174,7 +174,7 @@ RUNNING → SHUTDOWN → TIDYING → TERMINATED
 两个实践要点：
 
 1. **优雅停机只靠 shutdown() 不够**——正在跑的任务若不响应中断（或写得死循环），`TERMINATED` 永远不达。标准姿势是组合拳：`shutdown()` → `awaitTermination(超时)` → 超时则 `shutdownNow()` 强制 → 对返回的未执行任务列表做持久化/补偿；
-2. **被 shutdownNow 打断的任务要自己处理中断**：任务代码里若从不检查 `Thread.interrupted()` 或不抛 `InterruptedException`，中断对它无效——这也是"任务要可取消"的编写纪律（第 07 篇展开）。
+2. **被 shutdownNow 打断的任务要自己处理中断**：任务代码里若从不检查 `Thread.interrupted()` 或不抛 `InterruptedException`，中断对它无效——这也是"任务要可取消"的编写纪律（第 08 篇展开）。
 
 ## 七、小结与下一篇预告
 

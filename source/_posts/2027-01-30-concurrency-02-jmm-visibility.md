@@ -222,4 +222,4 @@ worker.interrupt();                    // 或 worker.join() 后自然结束
 
 下一篇我们正面刚锁：`synchronized` 到底做了什么？上一篇我们已经在 Mark Word 里见过轻量级锁和重量级锁的身影，这次把**锁升级的完整过程**——CAS、Lock Record、ObjectMonitor——拆到底层讲透。
 
-> 系列目录：01 [对象布局](/2027/01/23/concurrency-01-java-object-layout/) · **02 可见性与 JMM** · [03 synchronized 与锁升级](/2027/02/06/concurrency-03-synchronized-lock-inflation/) · [04 volatile 与内存屏障](/2027/02/13/concurrency-04-volatile-memory-barriers/) · [05 AQS](/2027/02/20/concurrency-05-aqs/) · [06 线程池](/2027/02/27/concurrency-06-thread-pool/) · [07 协作工具、ThreadLocal 与异步编程](/2027/03/06/concurrency-07-cooperation-threadlocal-async/) · 08 虚拟线程
+> 系列目录：01 [对象布局](/2027/01/23/concurrency-01-java-object-layout/) · **02 可见性与 JMM** · [03 synchronized 与锁升级](/2027/02/06/concurrency-03-synchronized-lock-inflation/) · [04 volatile 与内存屏障](/2027/02/13/concurrency-04-volatile-memory-barriers/) · [05 AQS](/2027/02/20/concurrency-05-aqs/) · [06 线程池](/2027/02/27/concurrency-06-thread-pool/) · [07 ConcurrentHashMap 与原子类](/2027/03/03/concurrency-07-concurrenthashmap-atomics/) · [08 协作工具、ThreadLocal 与异步编程](/2027/03/06/concurrency-08-cooperation-threadlocal-async/) · 09 虚拟线程
