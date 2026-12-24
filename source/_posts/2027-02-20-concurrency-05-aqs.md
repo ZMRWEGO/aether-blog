@@ -77,7 +77,7 @@ static final class Node {
 2. **节点可摘除**：monitor 没有公开的取消语义；AQS 节点标 CANCELLED、双向链表 O(1) 摘除——对应使用者能感知的两个 API：`lockInterruptibly()`（等锁可中断）和 `tryLock(timeout)`（可超时）。synchronized 阻塞在 monitor 上时这两样都没有；
 3. **无内部锁**：monitor 的批量搬运/唤醒要碰它自己的内部互斥量；AQS 整条队列纯 CAS 无锁化。
 
-> 面试话术："AQS 用 CLH 变体队列，继承'只与前驱交互'的血统，但把自旋换成 park、隐式队列换成显式双向链表。相比 monitor 等待队列，唤醒机制相同，真正的差异是队列保序（所以能做公平锁）和节点可取消（所以能做可中断/可超时等待）。'CLH 变体'指血统和阻塞化改造，不是队列算法的新发明。"
+> 一句话标准表述："AQS 用 CLH 变体队列，继承'只与前驱交互'的血统，但把自旋换成 park、隐式队列换成显式双向链表。相比 monitor 等待队列，唤醒机制相同，真正的差异是队列保序（所以能做公平锁）和节点可取消（所以能做可中断/可超时等待）。'CLH 变体'指血统和阻塞化改造，不是队列算法的新发明。"
 
 ## 三、获取流程：acquire() 的四步
 
@@ -293,6 +293,6 @@ AQS 用**两条队列**实现这套语义：同步队列（抢锁的）+ 每个 
 4. Condition 双队列语义，while 重查条件的老规矩照旧；
 5. 模板方法隔离机制与策略——一个字段长出半壁 J.U.C。
 
-下一篇讲**线程池**。它表面上是"复用线程的工具"，实际是 AQS 的又一个换皮：Worker 自己就是一把锁（state 0/1 表示是否空闲），`getTask` 的阻塞取任务靠的不是 wait/notify 而是阻塞队列——我们将回答三个高频面试题：核心线程数怎么定（不是背 N+1）、拒绝策略怎么选、shutdown/shutdownNow 到底差在哪。
+下一篇讲**线程池**。它表面上是"复用线程的工具"，实际是 AQS 的又一个换皮：Worker 自己就是一把锁（state 0/1 表示是否空闲），`getTask` 的阻塞取任务靠的不是 wait/notify 而是阻塞队列——我们将回答三个高频问题：核心线程数怎么定（不是背 N+1）、拒绝策略怎么选、shutdown/shutdownNow 到底差在哪。
 
 > 系列目录：[01 对象布局](/2027/01/23/concurrency-01-java-object-layout/) · [02 可见性与 JMM](/2027/01/30/concurrency-02-jmm-visibility/) · [03 synchronized 与锁升级](/2027/02/06/concurrency-03-synchronized-lock-inflation/) · [04 volatile 与内存屏障](/2027/02/13/concurrency-04-volatile-memory-barriers/) · **05 AQS** · [06 线程池](/2027/02/27/concurrency-06-thread-pool/) · [07 ConcurrentHashMap 与原子类](/2027/03/03/concurrency-07-concurrenthashmap-atomics/) · [08 协作工具、ThreadLocal 与异步编程](/2027/03/06/concurrency-08-cooperation-threadlocal-async/) · 09 虚拟线程

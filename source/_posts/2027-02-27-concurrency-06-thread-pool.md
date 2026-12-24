@@ -11,7 +11,7 @@ tags:
 description: 从"线程为什么贵"讲起，走读 execute 的真实提交顺序（队列先于最大线程数的常见误解）、Worker 如何用 AQS 换皮、四种队列与拒绝策略的选型逻辑，回答核心线程数怎么定、shutdown/shutdownNow 差在哪三个高频问题，并说明为什么 Executors 工厂方法全是坑。
 ---
 
-> 这是「Java 并发编程笔记」系列的第六篇。线程池表面上是"复用线程的工具"，实际是 AQS 的又一个换皮：每个 Worker 自己就是一把锁，`getTask` 的阻塞靠阻塞队列而非 wait/notify。这一篇回答三个高频面试题——核心线程数怎么定（不是背 N+1）、拒绝策略怎么选、shutdown/shutdownNow 差在哪——并解释每个答案背后的机制。基线 JDK 17+。
+> 这是「Java 并发编程笔记」系列的第六篇。线程池表面上是"复用线程的工具"，实际是 AQS 的又一个换皮：每个 Worker 自己就是一把锁，`getTask` 的阻塞靠阻塞队列而非 wait/notify。这一篇回答三个高频问题——核心线程数怎么定（不是背 N+1）、拒绝策略怎么选、shutdown/shutdownNow 差在哪——并解释每个答案背后的机制。基线 JDK 17+。
 
 ---
 
@@ -150,7 +150,7 @@ IO 密集型：N × (1 + W/S)   （W = 等待时间，S = 计算时间）
 4. 上线后持续监控：`getActiveCount()`（活跃工人）、`getQueue().size()`（积压）、`getCompletedTaskCount()`（吞吐）——JDK 自带，接 metrics 即可；
 5. 参数支持运行时调整（JDK 9+ `setCorePoolSize/setMaximumPoolSize` 生效即时），配合配置中心做动态调优。
 
-一句话：**公式给数量级，压测定终值，监控保运行**。面试答到"公式 + 三个修正"就赢过 90% 背 N+1 的候选人。
+一句话：**公式给数量级，压测定终值，监控保运行**。理解"公式 + 三个修正"，就不再依赖背 N+1。
 
 ## 六、生命周期：shutdown 与 shutdownNow 到底差在哪
 
@@ -175,6 +175,58 @@ RUNNING → SHUTDOWN → TIDYING → TERMINATED
 
 1. **优雅停机只靠 shutdown() 不够**——正在跑的任务若不响应中断（或写得死循环），`TERMINATED` 永远不达。标准姿势是组合拳：`shutdown()` → `awaitTermination(超时)` → 超时则 `shutdownNow()` 强制 → 对返回的未执行任务列表做持久化/补偿；
 2. **被 shutdownNow 打断的任务要自己处理中断**：任务代码里若从不检查 `Thread.interrupted()` 或不抛 `InterruptedException`，中断对它无效——这也是"任务要可取消"的编写纪律（第 08 篇展开）。
+
+### 使用示例：从构造到优雅停机的完整生命周期
+
+把前面所有结论拼成一个可直接抄的生产级模板：
+
+```java
+import java.util.List;
+import java.util.concurrent.*;
+
+public class OrderProcessor {
+    // ① 显式构造：五个参数全部写明——过载行为显式（§2、§4 的结论）
+    private final ThreadPoolExecutor executor = new ThreadPoolExecutor(
+            8,                                   // core：初值来自公式，压测后调（§5）
+            16,                                  // max：队列满时的临时工上限
+            60, TimeUnit.SECONDS,                // 非核心工人闲置 60s 裁员
+            new ArrayBlockingQueue<>(500),       // 有界队列：过载可感知
+            new ThreadFactory() {                // 命名线程：排查 jstack 时救命
+                private final java.util.concurrent.atomic.AtomicInteger seq =
+                        new java.util.concurrent.atomic.AtomicInteger();
+                public Thread newThread(Runnable r) {
+                    Thread t = new Thread(r, "order-worker-" + seq.incrementAndGet());
+                    t.setDaemon(false);
+                    return t;
+                }
+            },
+            new ThreadPoolExecutor.CallerRunsPolicy()); // 反压：过载时提交方自己跑（§4）
+
+    /** 提交：有返回值用 submit（拿 Future），纯副作用用 execute（省 Future 对象） */
+    public Future<Boolean> submitOrder(Order order) {
+        return executor.submit(() -> process(order));
+    }
+
+    /** 优雅停机组合拳（§6）：停接单 → 等存量 → 超时强停 → 补偿 */
+    public void shutdownGracefully() throws InterruptedException {
+        executor.shutdown();                                  // 1. 停止接单，存量跑完
+        if (!executor.awaitTermination(30, TimeUnit.SECONDS)) { // 2. 等 30 秒
+            List<Runnable> pending = executor.shutdownNow();   // 3. 强停 + 掏出没跑的
+            pending.forEach(task -> saveForRetry(task));       // 4. 未执行任务落库补偿
+        }
+    }
+
+    private boolean process(Order order) { /* 业务 + 内部响应中断 */ return true; }
+    private void saveForRetry(Runnable task) { /* 持久化，稍后重投 */ }
+}
+```
+
+几个注解对应前文：
+
+- **线程命名**（`order-worker-N`）：jstack/日志里能对上是哪个池的哪个工人——排查死锁和积压的第一线索；
+- **`submit` vs `execute`**：submit 返回 `Future`（第 08 篇的"拉模型"），异常被包进 Future 里**直到 get 才抛出**；execute 直接走 `UncaughtExceptionHandler`。不关心返回值用 execute，并配全局异常日志（`ThreadFactory` 里 `t.setUncaughtExceptionHandler(...)`），否则任务异常会被**静默吞掉**——线程池排查不到报错的最常见原因；
+- **动态调参**（§5）：JDK 9+ 的 `setCorePoolSize/setMaximumPoolSize` 运行时生效，配合配置中心可在线调优；
+- **监控三件套**（§5）：`getActiveCount()` / `getQueue().size()` / `getCompletedTaskCount()` 定期上报，积压增长就是过载预警。
 
 ## 七、小结与下一篇预告
 

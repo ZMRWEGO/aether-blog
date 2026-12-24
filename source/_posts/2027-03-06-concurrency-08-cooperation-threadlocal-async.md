@@ -9,7 +9,7 @@ tags:
   - 并发编程
   - ThreadLocal
   - CompletableFuture
-description: 终审 wait/notify 的三大陷阱，用 AQS 三问读透 CountDownLatch/CyclicBarrier/Semaphore 的换皮差异，深入 ThreadLocal 的内存泄漏链与线程池传播断裂，最后用 CompletableFuture 把异步编排讲成"任务DAG"。
+description: 终审 wait/notify 的两大陷阱，用 AQS 三问读透 CountDownLatch/CyclicBarrier/Semaphore 的换皮差异，深入 ThreadLocal 的内存泄漏链与线程池传播断裂，最后用 CompletableFuture 把异步编排讲成"任务DAG"。
 ---
 
 > 这是「Java 并发编程笔记」系列的第八篇。这一篇收拢"多线程协作"的全部工具：先给 `wait/notify` 下终审判决（还第 03 篇的账），再用第 05 篇的"阅读三问"三分钟读透 CountDownLatch/CyclicBarrier/Semaphore，然后深入 ThreadLocal 的原理与内存泄漏链，最后用 CompletableFuture 把异步编排讲成"任务 DAG"。基线 JDK 25。
@@ -29,25 +29,155 @@ description: 终审 wait/notify 的三大陷阱，用 AQS 三问读透 CountDown
 
 ## 二、wait/notify 终审：为什么该被淘汰进博物馆
 
-第 03 篇 §7 欠的账现在结清。wait/notify 本身没错，错在**用裸语言把三个致命陷阱交给了每一个使用者**：
+第 03 篇 §7 欠的账现在结清。wait/notify 本身没错，错在**用裸语言把两个致命陷阱交给了每一个使用者**：
 
 ```java
 synchronized (lock) {
-    while (queue.isEmpty()) {      // 陷阱① 为什么必须 while？
-        lock.wait();               // 陷阱② 为什么会"虚假唤醒"？
+    while (queue.isEmpty()) {      // 陷阱① 为什么必须 while？（虚假唤醒是原因之一）
+        lock.wait();               // 附：wait 内部干了什么？（释放锁 + 挂起，见本节末尾）
     }
     queue.take();
 }
-// 别处：lock.notify() / notifyAll()  // 陷阱③ 用哪个？
+// 别处：lock.notify() / notifyAll()  // 陷阱② 为什么必须持锁调用？用哪个？
 ```
 
-1. **虚假唤醒（spurious wakeup）**：OS/JVM 层面允许被等待的线程无通知醒来（底层 futex/条件变量语义允许），JMM 也不保证唤醒与条件的原子绑定——所以醒来**必须 while 重查条件**。用 if 的代码在低负载机器上跑十年不出事，换个环境就偶发越界——最难排查的一类 bug；
-2. **notify vs notifyAll**：notify 只唤醒一个，但如果唤醒的线程发现条件不满足（又睡回去），而其他线程才是条件消费者——信号丢失，全员永久睡眠。**除非所有等待者条件完全同质，否则一律 notifyAll**；
-3. **锁与等待强绑定**：wait 必须持有同一把锁，一个对象只有一个等待集合（`_WaitSet`），无法区分"等空"和"等满"的线程——`notifyAll` 会把不该醒的也吵醒，代价随等待者数量放大。
+1. **陷阱①详解：为什么必须 while？（虚假唤醒只是原因之一）——先搞清 wait 的"执行位置"**。很多人卡在这里，是因为没意识到两件事：
 
-**判决**：wait/notify 是"能用手写对但几乎没人手写对"的 API。Condition（05 篇）把它收进框架——精确唤醒、多条件集合、不响应中断的可选等待，加上 AQS 代管防丢失唤醒。**新代码不要手写 wait/notify；面试聊到它，聊的是陷阱而非用法。**
+   **（a）挂起 = 卡在 wait() 方法内部，唤醒 = wait() 返回、接着往下走。** `wait()` 是个普通的方法调用：挂起时线程的程序计数器停在 wait 内部（栈、局部变量原样封存），被唤醒后**原位恢复**——wait 收尾返回，然后**自然地继续执行下一行代码**。
 
-## 二点五、手写一版：生产者-消费者（含锁粒度的极限测试）
+   **（b）if 的判断是"过去时"**。看 if 版在"两个消费者 + 一个元素"下的必挂时间线：
+
+   ```java
+   public synchronized int take() throws InterruptedException {
+       if (queue.isEmpty())     // 只检查一次，且发生在很久以前
+           wait();
+       return queue.poll();     // ← wait 返回后无条件执行！
+   }
+   ```
+
+   ```text
+   初始：队列空，C1、C2 都在 wait，P 是生产者
+   时刻1  P：put(100) 放入 1 个元素 → notifyAll
+   时刻2  C1、C2 都被挪回竞争队列
+   时刻3  C1 先抢到锁 → wait() 返回 → 直接 poll() → 取走 100 → unlock
+   时刻4  C2 抢到锁 → wait() 返回 → 直接 poll()  ← 队列是空的！！
+          → NoSuchElementException / 返回 null
+   ```
+
+   注意时刻 4：**wait() 返回后，程序不会回头重新执行 if**——C2 的 if 判断是它 wait 之前做的，那时队列确实空；醒来后世界变了（元素被 C1 消费），但 if 不会重判。而 while 版在时刻 4 会回到循环头重新判断 `isEmpty == true` → 再次 wait，回去继续等下一个元素——poll 永远不会在空队列上执行。
+
+   再看 while 到底解决了什么——三个独立的坑，都源于同一个事实：**`wait()` 返回时只保证一件事：你拿到了锁。它从不保证你的条件成立**：
+
+   - **条件可能在"你被叫醒"和"你拿到锁"之间被抢掉**（上面的时刻 3→4）：被 notify 后线程要先重新竞争锁才能从 wait 返回，期间条件可能被别人消费掉。你被正确唤醒、条件也确实成立过，但成立的那一瞬间不属于你；
+   - **notifyAll 叫醒的人里本来就有条件不成立的**：`put` 后的 `notifyAll` 会把等"非满"的生产者也吵醒（它们醒来时条件当然是 false）。这是设计内行为，靠每个线程自己重查、不满足就睡回去来消化；
+   - **虚假唤醒（spurious wakeup）**：OS/JVM 层面允许被等待的线程无通知醒来（底层 futex/条件变量语义允许），JMM 不保证唤醒与条件的原子绑定——概率低但真实存在，while 把它当作"普通的一次失败重查"消化掉。
+
+   所以 `while` 不是防御某一种情况，而是**结构上的必然**：`wait()` 返回 = "轮到你拿锁了"，条件的真假必须由你在持锁状态下亲自判定——不成立就继续睡。用 if 的代码在低负载机器上跑十年不出事，换个环境就偶发越界——最难排查的一类 bug。
+2. **陷阱②详解：为什么必须持锁调用？notify 和 notifyAll 用哪个？——锁与等待强绑定**。wait/notify 的所有规则都源于一个设计：**锁与等待集合绑定在同一个对象上**——wait 必须持有该 monitor（不持锁调用直接抛 `IllegalMonitorStateException`），且一个对象只有**一个** `_WaitSet`，等"非空"和等"非满"的线程混居在同一间房。由此推出三个后果：
+
+   - **不持锁调 wait/notify = IMSE**：不持锁就没有"原子释放锁 + 入队"的前提（释放和入队必须原子，否则丢失唤醒——见本节末尾的内部五步）；
+   - **notify 可能叫错人**：只唤醒一个（队头 = 最晚 wait 的），如果它发现条件不满足又睡回去，而真正等条件的线程还在房里——信号丢失，全员死等。**除非所有等待者条件完全同质（如都消费同一队列），否则一律 notifyAll**；
+   - **notifyAll 必然惊群**：把房里所有线程（含条件不相关的）全吵醒，醒来重查、不满足再睡——正确性有了，代价随等待者数量放大。
+
+   这个"单房间 + 必须持锁"的设计就是 wait/notify 的全部局限，也是 Condition 存在的理由：**多房间（按条件分居）让 signal 精准投递，不再惊群**（§三、§四展开）。
+
+### 附：wait() 的内部五步——挂起时线程在哪，锁发生了什么
+
+`wait()` 返回前线程"让位去睡觉"，内部流程（HotSpot `ObjectSynchronizer::wait`）：
+
+```text
+① 资格检查：当前线程必须持有该 monitor，否则抛 IllegalMonitorStateException
+② 记账：把 _recursions（重入计数）和原 Mark Word 存进 ObjectWaiter 节点
+③ 完全释放锁：循环 exit 直到 _owner 清空（重入几层退几层）
+     —— ③④ 必须在 monitor 内部锁保护下原子完成：
+        若"刚释放锁还没入队"的间隙里 notify 飞过 → 丢失唤醒
+④ 头插进 _WaitSet
+⑤ park：ParkEvent::park() → POSIX 层 pthread_cond_wait（futex 家族）
+```
+
+所以**是的，⑤ 和 `Unsafe.park` 是同一个家族**（都走 OS 挂起原语，jstack 显示 `WAITING`），但有三个语义级差别：
+
+| | `Object.wait()` | `Unsafe.park` |
+|---|---|---|
+| 资格 | 必须持有该 monitor | 无条件，谁都能睡 |
+| 挂起前 | **释放锁 + 入 `_WaitSet`**（原子） | 只看 permit |
+| 唤醒 | 同 monitor 的 notify → 挪回竞争队列 → **重新抢到锁才返回** | 任意线程定向 unpark，醒来就跑 |
+
+一句话：**wait = "带条件的、释放锁的、可被 notify 点名的 park"**；`Unsafe.park` 是无条件的裸挂起——AQS 用裸 park 是因为排队账本（SIGNAL 标记）它自己在 Java 层记。
+
+**反证：如果 wait 不释放锁会怎样？**
+
+```text
+假设 wait() 抱着锁睡：
+消费者 C：队列空 → wait() → 攥着锁睡
+生产者 P：想 put → 拿不到锁 → 等待
+→ C 等"队列非空"，P 等"C 放锁" → 互相等，双双卡死
+```
+
+这就是为什么 wait 必须设计成"自动释放锁"——它不是特性，是协作场景的生存前提。对照 `sleep()`：抱着锁睡（在 synchronized 内 sleep，锁不释放），所以 sleep 永远不能用于协作等待。
+
+**判决**：wait/notify 是"能用手写对但几乎没人手写对"的 API。Condition（05 篇）把它收进框架——精确唤醒、多条件集合、不响应中断的可选等待，加上 AQS 代管防丢失唤醒。**新代码不要手写 wait/notify；它的价值在于理解陷阱，而非模仿用法。**
+
+### 对照：同一生产者-消费者，多 Condition 版本
+
+把上一节手写的 `SimpleBuffer` 用 ReentrantLock + 双 Condition 重写，对比着看差距：
+
+```java
+import java.util.LinkedList;
+import java.util.Queue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
+
+public class BetterBuffer {
+    private final Queue<Integer> queue = new LinkedList<>();
+    private final int capacity;
+    private final ReentrantLock lock = new ReentrantLock();
+    private final Condition notFull  = lock.newCondition();   // 生产者的房间
+    private final Condition notEmpty = lock.newCondition();   // 消费者的房间
+
+    public BetterBuffer(int capacity) { this.capacity = capacity; }
+
+    public void put(int x) throws InterruptedException {
+        lock.lock();
+        try {
+            while (queue.size() == capacity)
+                notFull.await();                    // 只睡"等非满"的线程
+            queue.add(x);
+            notEmpty.signal();                      // ★ 只叫醒"等非空"的消费者，
+                                                    //   生产者同伴一个都不吵
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public int take() throws InterruptedException {
+        lock.lock();
+        try {
+            while (queue.isEmpty())
+                notEmpty.await();
+            int x = queue.poll();
+            notFull.signal();                       // ★ 只叫醒"等非满"的生产者
+            return x;
+        } finally {
+            lock.unlock();
+        }
+    }
+}
+```
+
+对比手写版（wait/notify + 单 `_WaitSet`）逐项兑现承诺：
+
+| 手写版的问题 | 多 Condition 版的解法 |
+|---|---|
+| `notifyAll` 广撒网，醒来大多白醒 | `signal` 只叫醒**条件对应的房间**，零无效唤醒 |
+| 只有一个 `_WaitSet`，等满/等空混居 | `notFull`/`notEmpty` 两间房，按条件分居 |
+| 唤醒错人 → 信号丢失 → 死等 | 每个条件的消费者互不干扰，不漏不吵 |
+| 无法带超时等条件 | `notFull.await(1, SECONDS)` 可超时、可 `awaitUninterruptibly` |
+
+再叠加一个生产环境的增强：等待也**带超时**——`notFull.await(1, TimeUnit.SECONDS)` 替代无限等，配合返回 boolean 判断是否真的等到了条件，避免下游故障导致生产者线程永久挂死。这个双 Condition 结构就是 `ArrayBlockingQueue` 的内部实现（`notEmpty`/`notFull` 两个 Condition 的名字都一样），也是下一节"直接用现成队列"的底气来源。
+
+## 三、手写一版：生产者-消费者（含锁粒度的极限测试）
 
 陷阱讲完了，正确的手写姿势长这样——链表版有界缓冲，生产者放满就等、消费者取空就等：
 
@@ -80,7 +210,7 @@ public class SimpleBuffer {
 
 每一行都对应前面讲过的机制：`while` 重查（防虚假唤醒）、`wait()` 自动释放锁（从 `_owner` 退位进 `_WaitSet`）、`notifyAll`（生产者和消费者等的是**不同条件**却共享一个 `_WaitSet`，用 `notify` 会叫错人、丢信号）。注意 `LinkedList` 本身不是线程安全的，安全的前提是**所有访问都被锁保护、且不把队列引用暴露出去**。
 
-这个版本的低效之处正是 §二的结论落地：`notifyAll` 广撒网，每次放/取叫醒全部等待者，大多数醒来发现条件不满足又睡回去。想精准唤醒？那就得动锁的粒度——这里正好做一个极限测试。
+这个版本的低效之处正是上一节陷阱分析的结论落地：`notifyAll` 广撒网，每次放/取叫醒全部等待者，大多数醒来发现条件不满足又睡回去。想精准唤醒？那就得动锁的粒度——这里正好做一个极限测试。
 
 ### 锁粒度的三层：synchronized 能走到哪一步
 
@@ -123,7 +253,7 @@ synchronized (takeLock) {            // 反手抢另一把锁——并行度在�
 
 一句话总结这轮极限测试：**synchronized 的粒度下限不是"当前对象"，但 wait/notify 与 monitor 强绑定，拆锁必撞墙；想真正拆锁，需要数据结构配合读写分离 + Condition 的定向唤醒**——也是生产环境直接用 `LinkedBlockingQueue` 而不手写的根本原因。
 
-## 三、闭门三件套：用 AQS 三问三分钟读透
+## 四、闭门三件套：用 AQS 三问三分钟读透
 
 第 05 篇的公式（state 什么语义？tryAcquire 怎么写？几个 Condition？）直接套：
 
@@ -139,7 +269,7 @@ synchronized (takeLock) {            // 反手抢另一把锁——并行度在�
 
 `CountDownLatch` 顺带一个易错点：`countDown()` 与 `await()` 没有顺序要求，但如果计数永远减不到 0（异常路径漏了 countDown），`await()` 永久阻塞——**务必用带超时的 `await(timeout)`**，生产代码零容忍无限等。
 
-## 四、ThreadLocal：线程私有的正确打开方式与两个大坑
+## 五、ThreadLocal：线程私有的正确打开方式与两个大坑
 
 ### 1. 原理：每个 Thread 自带一张 map
 
@@ -183,7 +313,7 @@ finally { currentUser.remove(); }   // 框架代码（拦截器/过滤器）的�
 
 **ThreadLocal 的正确使用清单**：跨层传递免参数（用户上下文/tracer）、非线程安全对象的每线程实例（SimpleDateFormat，JDK 17+ 有 DateTimeFormatter 后已不必要）、框架内部状态。**不要**用它做业务传参的捷径，不要忘了 remove，不要假设它在池化线程间自动传递。
 
-## 五、CompletableFuture：把异步讲成任务 DAG
+## 六、CompletableFuture：把异步讲成任务 DAG
 
 ### 1. Future 的三宗罪
 
@@ -223,7 +353,7 @@ Result r = result.join();                        // 只在最终出口等一次
 
 `FutureTask`（AQS 换皮，state 记录运行状态）是"**你主动去问**"；CompletableFuture 是"**结果到位后回调推给你**"——从拉模型到推模型，编排才成为可能。它内部不再用 AQS 阻塞，而是树形的依赖栈 + 完成时触发后继（`postComplete`）。
 
-## 六、小结与下一篇预告
+## 七、小结与下一篇预告
 
 1. wait/notify 终审：虚假唤醒、notify 丢失、单等待集合——收进 Condition 框架，新代码禁手写；
 2. 闭门三件套一句口诀：等事件 latch、等彼此 barrier、限数量 semaphore；latch 记得 await 带超时；
