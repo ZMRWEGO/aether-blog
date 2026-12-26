@@ -69,6 +69,7 @@ final V putVal(K key, V value, boolean onlyIfAbsent) {
 
 三个设计点：
 
+- **⓪ 懒初始化：构造时不分配 table**。`new ConcurrentHashMap<>(64)` 只把换算后的容量（`tableSizeFor(96) = 128`）存进 sizeCtl，真正的数组到第一次 put 才由 `initTable()` 创建——并发下靠 `CAS sizeCtl → -1` 抢初始化权（抢到的建表并把 sizeCtl 设为阈值 `n×0.75`，抢不到的看到负数就 `Thread.yield()` 让路）。懒的理由：Map 使用频率极高，"new 了不用"太常见，16384 槽的引用数组 ≈ 128KB，每次构造都分配太浪费——同样的"按需分配"模式还出现在 HashMap（首 put 建表）、线程池 Worker、ZGC Page。
 - **① 空桶 CAS**：绝大多数桶是空的（散列均匀时），所以绝大多数 put 走无锁 CAS——这是"锁桶"策略成立的前提；
 - **② 撞上扩容标记**：正在扩容的桶头被替换为 ForwardingNode（hash=MOVED），写入者发现后**不阻塞等待，而是转身帮着搬数据**——多线程扩容不停写的秘诀之一；
 - **③ 锁桶头 `synchronized(f)`**：锁的是"第一个节点"而非整段链表，锁粒度到桶；不同桶的写完全并行。
